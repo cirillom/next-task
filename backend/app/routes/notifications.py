@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
-from app.auth.security import get_current_user
+from app.auth.security import require_permissions
 from app.database import get_db
 from app.i18n import error_detail, localized, translate
 from app.models import Notification, PushSubscription, User
@@ -54,7 +54,7 @@ def _settings_read(db: Session, user: User) -> NotificationSettingsRead:
 @router.get("/settings", response_model=NotificationSettingsRead)
 def get_notification_settings(
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_permissions("notifications:read")),
 ) -> NotificationSettingsRead:
     return _settings_read(db, user)
 
@@ -63,7 +63,7 @@ def get_notification_settings(
 def update_notification_settings(
     payload: NotificationPreferencesUpdate,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_permissions("notifications:write")),
 ) -> NotificationSettingsRead:
     user.notification_timezone = payload.timezone
     db.commit()
@@ -74,7 +74,7 @@ def update_notification_settings(
 def create_push_subscription(
     payload: PushSubscriptionCreate,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_permissions("notifications:write")),
 ) -> NotificationSettingsRead:
     if vapid_config() is None:
         raise HTTPException(
@@ -114,7 +114,7 @@ def create_push_subscription(
 def unsubscribe_push(
     payload: PushUnsubscribeRequest,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_permissions("notifications:write")),
 ) -> NotificationSettingsRead:
     db.execute(
         delete(PushSubscription).where(
@@ -130,7 +130,7 @@ def unsubscribe_push(
 def send_test_notification(
     payload: NotificationTestRequest | None = None,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_permissions("notifications:write")),
 ) -> Message:
     if vapid_config() is None:
         raise HTTPException(
@@ -171,7 +171,7 @@ def send_test_notification(
 @router.get("", response_model=NotificationListRead)
 def list_notifications(
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_permissions("notifications:read")),
 ) -> NotificationListRead:
     unread_count = (
         db.scalar(
@@ -199,7 +199,7 @@ def list_notifications(
 def mark_notifications_read(
     payload: NotificationsReadRequest | None = None,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_permissions("notifications:write")),
 ) -> UnreadCountRead:
     ids = payload.ids if payload is not None else None
     if ids is None or ids:

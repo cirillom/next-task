@@ -4,6 +4,7 @@ import type {
   NextScope,
   NotificationList,
   NotificationSettings,
+  PersonalAccessToken,
   PomodoroSession,
   PomodoroSettings,
   Tag,
@@ -15,6 +16,7 @@ import type {
 import { get } from 'svelte/store';
 import { locale, LocalizedError, message, type Language, type Message, type Values } from '../i18n';
 import { emitNotificationsChanged } from '../notifications';
+import { compact, widgetToken } from '../widgetAuth';
 
 export class ApiError extends LocalizedError {
   constructor(
@@ -26,15 +28,18 @@ export class ApiError extends LocalizedError {
 }
 
 export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const token = compact ? get(widgetToken) : null;
   const response = await fetch(path, {
     ...init,
-    credentials: 'same-origin',
+    credentials: compact ? 'omit' : 'same-origin',
     headers: {
       ...(init.body ? { 'Content-Type': 'application/json' } : {}),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...init.headers
     }
   });
   if (!response.ok) {
+    if (compact && response.status === 401 && token === get(widgetToken)) widgetToken.set(null);
     let detailMessage: Message = message('api.httpError', { status: response.status });
     try {
       const body = await response.json();
@@ -70,6 +75,10 @@ const json = (method: string, body?: unknown): RequestInit => ({
 
 export const api = {
   me: () => request<User>('/api/auth/me'),
+  accessTokens: () => request<PersonalAccessToken[]>('/api/access-tokens'),
+  createAccessToken: (name: string, current_password: string, permissions: string[]) =>
+    request<PersonalAccessToken & { token: string }>('/api/access-tokens', json('POST', { name, current_password, permissions })),
+  revokeAccessToken: (id: number) => request<void>(`/api/access-tokens/${id}`, json('DELETE')),
   updateLanguage: (language: Language) => request<User>('/api/auth/language', json('PUT', { language })),
   login: (email: string, password: string) =>
     request<User>('/api/auth/login', json('POST', { email, password })),

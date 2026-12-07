@@ -5,7 +5,7 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.auth.security import get_current_user
+from app.auth.security import require_permissions
 from app.database import get_db
 from app.i18n import localized
 from app.models import Tag, Task, User
@@ -155,7 +155,7 @@ def _validate_scope(
 @router.get("/settings", response_model=PomodoroSettingsRead)
 def get_pomodoro_settings(
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_permissions("pomodoro:read")),
 ) -> PomodoroSettingsRead:
     return _settings(db, user.id)
 
@@ -164,7 +164,7 @@ def get_pomodoro_settings(
 def update_pomodoro_settings(
     payload: PomodoroSettingsUpdate,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_permissions("pomodoro:write")),
 ) -> PomodoroSettingsRead:
     settings = db.scalar(select(PomodoroSettings).where(PomodoroSettings.user_id == user.id))
     if settings is None:
@@ -181,7 +181,7 @@ def update_pomodoro_settings(
 @router.get("/session", response_model=PomodoroSessionRead | None)
 def get_pomodoro_session(
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_permissions("pomodoro:read")),
 ) -> PomodoroSessionRead | None:
     session = _get_session(db, user.id)
     if session is None:
@@ -196,7 +196,7 @@ def create_pomodoro_session(
     payload: PomodoroSessionCreate,
     response: Response,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_permissions("pomodoro:write")),
 ) -> PomodoroSessionRead:
     existing = _get_session(db, user.id)
     now = datetime.now(UTC)
@@ -227,7 +227,7 @@ def create_pomodoro_session(
 def update_pomodoro_session_task(
     payload: PomodoroSessionTaskUpdate,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_permissions("pomodoro:write")),
 ) -> PomodoroSessionRead:
     session = _require_session(db, user.id)
     _validate_scope(
@@ -247,7 +247,7 @@ def update_pomodoro_session_task(
 def update_pomodoro_session_scope(
     payload: PomodoroSessionScopeUpdate,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_permissions("pomodoro:write")),
 ) -> PomodoroSessionRead:
     session = _require_session(db, user.id)
     if not _same_scope(_session_read(session, datetime.now(UTC)).scope, payload.expected_scope):
@@ -279,7 +279,7 @@ def update_pomodoro_session_scope(
 @router.post("/session/start", response_model=PomodoroSessionRead)
 def start_pomodoro_period(
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_permissions("pomodoro:write")),
 ) -> PomodoroSessionRead:
     session = _require_session(db, user.id)
     settings = _settings(db, user.id)
@@ -297,7 +297,7 @@ def start_pomodoro_period(
 @router.post("/session/skip", response_model=PomodoroSessionRead)
 def skip_pomodoro_period(
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_permissions("pomodoro:write")),
 ) -> PomodoroSessionRead:
     session = _require_session(db, user.id)
     if session.state == "ringing":
@@ -313,7 +313,7 @@ def skip_pomodoro_period(
 @router.post("/session/dismiss", response_model=PomodoroSessionRead)
 def dismiss_pomodoro_alarm(
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_permissions("pomodoro:write")),
 ) -> PomodoroSessionRead:
     session = _require_session(db, user.id)
     if session.state == "ringing":
@@ -326,7 +326,7 @@ def dismiss_pomodoro_alarm(
 @router.delete("/session", status_code=status.HTTP_204_NO_CONTENT)
 def delete_pomodoro_session(
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_permissions("pomodoro:write")),
 ) -> Response:
     session = _get_session(db, user.id)
     if session is not None:

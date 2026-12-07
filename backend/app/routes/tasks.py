@@ -6,7 +6,7 @@ from sqlalchemy import exists, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.auth.security import get_current_user
+from app.auth.security import require_permissions
 from app.database import get_db
 from app.i18n import LocalizedText, localized, parameters, translate
 from app.models import Tag, Task, TaskBlock, User
@@ -236,7 +236,7 @@ def list_tasks(
     mine: bool = False,
     search: str | None = Query(default=None, max_length=300),
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_permissions("tasks:read")),
 ) -> list[TaskRead]:
     query = select(Task).where(Task.user_id == user.id, Task.priority > 0)
     if finished is True:
@@ -293,7 +293,7 @@ def list_tasks(
 def create_task(
     payload: TaskCreate,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_permissions("tasks:write")),
 ) -> TaskRead:
     validate_parent(db, user.id, payload.parent_task_id)
     values = payload.model_dump(exclude={"tag_ids"})
@@ -310,7 +310,7 @@ def create_task(
 def get_task(
     task_id: int,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_permissions("tasks:read")),
 ) -> TaskRead:
     return task_read(db, get_task_for_user(db, task_id, user))
 
@@ -320,7 +320,7 @@ def update_task(
     task_id: int,
     payload: TaskUpdate,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_permissions("tasks:write")),
 ) -> TaskRead:
     task = get_task_for_user(db, task_id, user)
     values = payload.model_dump(exclude_unset=True)
@@ -349,7 +349,7 @@ def update_task(
 def delete_task(
     task_id: int,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_permissions("tasks:write")),
 ) -> Response:
     task = get_task_for_user(db, task_id, user)
     now = datetime.now(UTC)
@@ -379,7 +379,7 @@ def delete_task(
 def finish_task(
     task_id: int,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_permissions("tasks:write")),
 ) -> TaskRead:
     task = get_task_for_user(db, task_id, user)
     if task.priority == 0:
@@ -445,7 +445,7 @@ def deactivate_abandoned_branch(db: Session, task: Task, now: datetime) -> None:
 def abandon_task(
     task_id: int,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_permissions("tasks:write")),
 ) -> TaskRead:
     task = get_task_for_user(db, task_id, user)
     if task.priority == 0 or task.finished_at is not None:
@@ -465,7 +465,7 @@ def abandon_task(
 def restore_task(
     task_id: int,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_permissions("tasks:write")),
 ) -> TaskRead:
     task = get_task_for_user(db, task_id, user)
     task.abandoned_at = None
@@ -478,7 +478,7 @@ def restore_task(
 def reopen_task(
     task_id: int,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_permissions("tasks:write")),
 ) -> TaskRead:
     task = get_task_for_user(db, task_id, user)
     changed = False
@@ -499,7 +499,7 @@ def block_task(
     task_id: int,
     payload: BlockCreate,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_permissions("tasks:write")),
 ) -> TaskRead:
     task = get_task_for_user(db, task_id, user)
     if task.priority == 0:
@@ -576,7 +576,7 @@ def block_task(
 def unblock_task(
     task_id: int,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_permissions("tasks:write")),
 ) -> TaskRead:
     task = get_task_for_user(db, task_id, user)
     now = datetime.now(UTC)
@@ -602,7 +602,7 @@ def unblock_one(
     task_id: int,
     block_id: int,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_permissions("tasks:write")),
 ) -> TaskRead:
     task = get_task_for_user(db, task_id, user)
     block = db.scalar(
@@ -624,7 +624,7 @@ def reblock_task(
     task_id: int,
     payload: BlockReblock | None = None,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_permissions("tasks:write")),
 ) -> TaskRead:
     task = get_task_for_user(db, task_id, user)
     if task.priority == 0:
@@ -678,7 +678,7 @@ def delete_block_history_entry(
     task_id: int,
     block_id: int,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_permissions("tasks:write")),
 ) -> TaskRead:
     task = get_task_for_user(db, task_id, user)
     block = db.scalar(

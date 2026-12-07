@@ -24,6 +24,7 @@
   import { parseTaskHashTarget, unsubscribeCurrentDevice } from './lib/notifications';
   import { focusDescriptionSaves } from './lib/focusDescriptionSaves';
   import { cardDescriptionSaves } from './lib/cardDescriptionSaves';
+  import { compact, widgetToken } from './lib/widgetAuth';
   import { clearReferenceResolver, referenceNavigation, type ReferenceKey } from './lib/referenceResolver';
 
   type View = 'next' | 'tasks' | 'drafts' | 'tags' | 'settings' | 'focus';
@@ -157,13 +158,17 @@
     else next();
   }
   async function logout() {
-    let pushEndpoint: string | null = null;
-    try {
-      pushEndpoint = await unsubscribeCurrentDevice();
-    } catch {
-      // Logout must still succeed if browser push state is unavailable.
+    if (compact) {
+      widgetToken.set(null);
+    } else {
+      let pushEndpoint: string | null = null;
+      try {
+        pushEndpoint = await unsubscribeCurrentDevice();
+      } catch {
+        // Logout must still succeed if browser push state is unavailable.
+      }
+      await api.logout(pushEndpoint);
     }
-    await api.logout(pushEndpoint);
     focusDescriptionSaves.clear();
     cardDescriptionSaves.clear();
     clearReferenceResolver();
@@ -239,6 +244,14 @@
   }
 
   onMount(() => {
+    const unsubscribeToken = widgetToken.subscribe(token => {
+      if (compact && !token) {
+        user = null;
+        focusDescriptionSaves.clear();
+        cardDescriptionSaves.clear();
+        clearReferenceResolver();
+      }
+    });
     const onSwMessage = (event: MessageEvent) => {
       if (event.data?.type !== 'notification-click' || typeof event.data.url !== 'string') return;
       const taskId = parseTaskHashTarget(event.data.url);
@@ -261,6 +274,7 @@
     if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', onSwMessage);
     void initialize();
     return () => {
+      unsubscribeToken();
       window.removeEventListener('hashchange', readHash);
       document.removeEventListener('keydown', keydown);
       if ('serviceWorker' in navigator) navigator.serviceWorker.removeEventListener('message', onSwMessage);
@@ -269,6 +283,7 @@
 </script>
 
 {#if !user && accountView !== 'accept-invite'}<div class="signed-out-language"><LanguageSelector /></div>{/if}
+{#if user && compact}<div class="widget-account"><span>{user.display_name}</span><AppButton on:click={logout}>{$t('ui.app.signOut')}</AppButton></div>{/if}
 {#if loading}
   <main class="splash"><div class="brand-mark">✓</div><h1>{$t('ui.app.nextTask')}</h1><p>{$t('ui.app.openingYourTasks')}</p></main>
 {:else if accountView}
@@ -282,9 +297,11 @@
     {/if}
   {/key}
 {:else if !user}
-  <Login on:authenticated={async (event) => { user = event.detail; setLanguage(user.language, false); await loadDraftCount(); await flushPendingNotificationTask(); }} />
+  {#if error}<p class="error" role="alert">{$text(error)}</p>{/if}
+  <Login tokenOnly={compact} on:authenticated={async (event) => { user = event.detail; setLanguage(user.language, false); await loadDraftCount(); await flushPendingNotificationTask(); }} />
 {:else if view === 'focus'}
   <Focus
+    {compact}
     taskVersion={focusTaskVersion}
     sessionScope={focusScope}
     on:openTask={(event) => openTask(event.detail)}
@@ -292,7 +309,8 @@
     on:end={endFocus}
   />
 {:else}
-  <div class="app-shell" class:sidebar-hidden={sidebarHidden}>
+  <div class="app-shell" class:sidebar-hidden={sidebarHidden} class:phonebox={compact}>
+    {#if !compact}
     <header class="topbar">
       <button class="brand" on:click={() => navigate('next')}><span class="brand-mark small">✓</span><strong>{$t('ui.app.nextTask')}</strong></button>
       <AppButton variant="primary" className="new-task-button" on:click={() => (quickCaptureOpen = true)}>+ <span>{$t('ui.app.newTask')}</span></AppButton>
@@ -315,24 +333,25 @@
         {/each}
       </nav>
     </aside>
+    {/if}
     <main class="content">
       {#if error}<p class="error">{$text(error)}</p>{/if}
         {#key `${view}-${refreshKey}`}
-          {#if view === 'next'}<Next userId={user.id} on:openTask={(event) => openTask(event.detail)} on:createBlocker={(event) => createBlocker(event.detail)} on:startFocus={(event) => startFocus(event.detail)} />
+          {#if view === 'next'}<Next {compact} userId={user.id} on:openTask={(event) => openTask(event.detail)} on:createBlocker={(event) => createBlocker(event.detail)} on:startFocus={(event) => startFocus(event.detail)} />
           {:else if view === 'tasks'}<Tasks on:openTask={(event) => openTask(event.detail)} on:createBlocker={(event) => createBlocker(event.detail)} />
           {:else if view === 'drafts'}<Drafts on:openTask={(event) => openTask(event.detail)} />
           {:else if view === 'tags'}<Tags bind:this={tagsPage} {targetTagId} />
           {:else}<Settings {user} on:shortcuts={() => (shortcutHelpOpen = true)} />{/if}
         {/key}
     </main>
-    <nav class="mobile-nav" aria-label={$t('ui.app.primaryNavigation')}>
+    {#if !compact}<nav class="mobile-nav" aria-label={$t('ui.app.primaryNavigation')}>
       {#each nav as item}
         <button class:active={view === item.id} aria-current={view === item.id ? 'page' : undefined} on:click={() => navigate(item.id)}>
           <span class="mobile-nav-icon">{item.icon}{#if item.id === 'drafts' && draftCount > 0}<b>{draftCount}</b>{/if}</span>
           <small>{item.label}</small>
         </button>
       {/each}
-    </nav>
+    </nav>{/if}
   </div>
 {/if}
 
@@ -355,6 +374,11 @@
 {#if shortcutHelpOpen}<KeyboardHelp on:close={() => (shortcutHelpOpen = false)} />{/if}
 
 <style>
+  .widget-account { display: flex; align-items: center; justify-content: flex-end; gap: .75rem; width: min(100%, 50rem); margin: 0 auto; padding: .5rem .75rem; color: var(--muted); font-size: .8rem; }
+  .widget-account :global(.app-button) { min-height: 2.75rem; }
+  .app-shell.phonebox { display: block; }
+  .phonebox .content { width: min(100%, 50rem); margin: 0 auto; padding: .75rem; }
+  .phonebox :global(.app-button), .phonebox :global(.task-action) { min-height: 2.75rem; }
   .signed-out-language { display: flex; justify-content: flex-end; padding: 1rem 1rem 0; }
   .signed-out-language + :global(.login-page) { min-height: calc(100vh - 4rem); }
   :global(.new-task-button) { flex: 0 0 auto; white-space: nowrap; padding: .55rem .75rem; }

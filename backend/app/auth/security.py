@@ -5,16 +5,26 @@ from datetime import UTC, datetime, timedelta
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerifyMismatchError
 from fastapi import Depends, HTTPException, Request, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
+from app.auth.permissions import Permission
 from app.auth.rate_limit import account_key, clear_attempts, password_change_key
 from app.config import get_settings
 from app.database import get_db
 from app.i18n import localized
-from app.models import EmailVerification, PasswordReset, PushSubscription, User, UserSession
+from app.models import (
+    EmailVerification,
+    PasswordReset,
+    PersonalAccessToken,
+    PushSubscription,
+    User,
+    UserSession,
+)
 
 password_hasher = PasswordHasher()
+bearer_scheme = HTTPBearer(auto_error=False, scheme_name="PersonalAccessToken")
 
 
 def normalize_email(email: str) -> str:
@@ -45,6 +55,7 @@ def replace_password(
     if keep_session is not None:
         sessions = sessions.where(UserSession.token_hash != keep_session)
     db.execute(sessions)
+    db.execute(delete(PersonalAccessToken).where(PersonalAccessToken.user_id == user.id))
     db.execute(delete(PasswordReset).where(PasswordReset.user_id == user.id))
     db.execute(delete(EmailVerification).where(EmailVerification.user_id == user.id))
     if keep_session is None:
@@ -80,10 +91,43 @@ def current_session(request: Request, db: Session) -> UserSession | None:
     return session
 
 
-def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
+def get_session_user(request: Request, db: Session = Depends(get_db)) -> User:
+    if "authorization" in request.headers:
+        raise HTTPException(status_code=403, detail=localized("api.browserSessionRequired"))
     session = current_session(request, db)
     if session is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail=localized("api.notAuthenticated")
         )
     return session.user
+
+
+def require_permissions(*permissions: Permission):
+    def authorized_user(
+        request: Request,
+        db: Session = Depends(get_db),
+        bearer: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    ) -> User:
+        if "authorization" not in request.headers:
+            return get_session_user(request, db)
+        token = bearer.credentials if bearer else ""
+        access = None
+        if token.startswith("nt_pat_") and len(token) == 50:
+            access = db.scalar(
+                select(PersonalAccessToken).where(
+                    PersonalAccessToken.token_hash == hash_token(token)
+                )
+            )
+        if access is None or _as_utc(access.expires_at) <= datetime.now(UTC):
+            raise HTTPException(
+                status_code=401, detail=localized("api.notAuthenticated"),
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        if not set(permissions).issubset(access.permissions):
+            raise HTTPException(
+                status_code=403,
+                detail=localized("api.tokenPermissionRequired", permissions=", ".join(permissions)),
+            )
+        return access.user
+
+    return authorized_user

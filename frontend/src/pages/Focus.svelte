@@ -15,6 +15,7 @@
   import TagBadge from '../lib/components/TagBadge.svelte';
   import TagScopeFilters from '../lib/components/TagScopeFilters.svelte';
   import TaskCard from '../lib/components/TaskCard.svelte';
+  import NextTaskCard from '../lib/components/NextTaskCard.svelte';
   import TaskQueue from '../lib/components/TaskQueue.svelte';
   import ScoringWarning from '../lib/components/ScoringWarning.svelte';
   import { cleanTagScope, emptyTagScope, sameTagScope } from '../lib/tagScope';
@@ -25,6 +26,7 @@
   type DescriptionSaveState = 'idle' | 'saving' | 'saved' | 'error';
 
   export let taskVersion = 0;
+  export let compact = false;
   export let sessionScope: NextScope = { include_tag_ids: [], exclude_tag_ids: [], tag_match: 'all' };
 
   const dispatch = createEventDispatcher<{ openTask: number; end: void; createBlocker: { taskId: number; title: string } }>();
@@ -37,7 +39,7 @@
   let currentTask: Task | null = null;
   let sessionTasks: Task[] = [];
   let taskListBlocked: BlockedFilter = '';
-  let queueOpen = false;
+  let queueOpen = compact;
   let phase: PomodoroPhase = 'focus';
   let running = false;
   let ringing = false;
@@ -670,7 +672,7 @@
   });
 </script>
 
-<div class:break-mode={phase !== 'focus'} class="focus-screen">
+<div class:break-mode={phase !== 'focus'} class:compact class="focus-screen">
   <header class="focus-header">
     <div class="focus-brand"><span class="focus-dot"></span><strong>{$t('ui.app.nextTask')}</strong></div>
     <div class="focus-header-actions">
@@ -774,7 +776,7 @@
         {#if selecting}
           <div class="focus-placeholder">{$t('ui.focus.rankingYourTasks')}</div>
         {:else if currentTask}
-          <TaskCard
+          <svelte:component this={compact ? NextTaskCard : TaskCard}
             task={currentTask}
             on:changed={(event) => handlePinnedTaskChanged(event.detail)}
             on:open={(event) => dispatch('openTask', event.detail)}
@@ -782,7 +784,7 @@
             on:error={(event) => (error = event.detail)}
           />
 
-          <section use:editorKeys={flushDescriptionSave} class="focus-description-editor" aria-label={$t('ui.focus.taskWorkingNotes')}>
+          {#if !compact}<section use:editorKeys={flushDescriptionSave} class="focus-description-editor" aria-label={$t('ui.focus.taskWorkingNotes')}>
             <div class="description-heading">
               <strong>{$t('ui.focus.workingNotes')}</strong>
               {#if descriptionSaveState !== 'idle'}
@@ -809,7 +811,7 @@
               placeholder={$t('ui.focus.takeNotesUpdateChecklistsPasteLinksOrWrite')}
               on:input={(event) => scheduleDescriptionSave(event.detail)}
             />
-          </section>
+          </section>{/if}
 
           <p class="session-rule">
             {$t('ui.focus.thisTaskStaysPinnedAcrossFocusAndBreak')}
@@ -901,6 +903,20 @@
 </div>
 
 <style>
+  .compact .focus-header { padding: .75rem; flex-wrap: wrap; }
+  .compact .focus-brand { display: none; }
+  .compact .focus-header-actions { width: 100%; justify-content: flex-end; }
+  .compact .focus-content { width: min(50rem, calc(100% - 1.5rem)); padding: 0 0 .75rem; }
+  .compact .timer { font-size: clamp(3rem, 16vw, 5rem); }
+  .compact .period-controls { flex-wrap: wrap; }
+  .compact .session-scope { margin-bottom: .75rem; }
+  .compact .focus-task-heading, .compact .session-rule { display: none; }
+  .compact .break-card { margin-top: .75rem; padding: 1rem; }
+  .compact .break-card h1 { font-size: 1.5rem; }
+  .compact .choose-task-row { margin-top: .75rem; }
+  .compact .session-tasks { padding-top: .75rem; }
+  .compact :global(.app-button), .compact :global(.task-action),
+  .compact :global(.queue-action), .compact .choose-task-toggle { min-height: 2.75rem; }
   .focus-screen {
     min-height: 100vh;
     background: radial-gradient(circle at top, #f5efe1 0, #f7f5ee 38%, #efede6 100%);

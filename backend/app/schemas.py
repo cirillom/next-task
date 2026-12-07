@@ -3,6 +3,7 @@ from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.auth.permissions import Permission
 from app.i18n import Language, LocalizedText, localized, parameters
 from app.services.mail import normalize_email_address
 from app.services.notifications import validate_timezone
@@ -66,6 +67,35 @@ class LoginRequest(ApiModel):
 class PasswordChange(ApiModel):
     current_password: str
     new_password: str = Field(min_length=10, max_length=1024)
+
+
+class PersonalAccessTokenCreate(ApiModel):
+    name: Annotated[str, Field(min_length=1, max_length=100), AfterValidator(clean_required)]
+    current_password: str = Field(max_length=1024)
+    permissions: list[Permission] = Field(min_length=1, max_length=13)
+
+    @field_validator("permissions")
+    @classmethod
+    def validate_permissions(cls, values: list[Permission]) -> list[Permission]:
+        permissions = sorted(set(values))
+        if any(
+            p.endswith(":write") and p.replace(":write", ":read") not in permissions
+            for p in permissions
+        ):
+            raise ValueError(localized("api.writePermissionRequiresRead"))
+        return permissions
+
+
+class PersonalAccessTokenRead(ApiModel):
+    id: int
+    name: str
+    permissions: list[Permission]
+    created_at: UtcDateTime
+    expires_at: UtcDateTime
+
+
+class PersonalAccessTokenCreated(PersonalAccessTokenRead):
+    token: str
 
 
 class EmailRequest(ApiModel):
