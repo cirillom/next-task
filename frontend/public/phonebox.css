@@ -1,0 +1,65 @@
+#phonebox { --ink:#20352c; --muted:#748076; --green:#245b42; --line:#e5e7df; max-width:440px; margin:0 auto; color:var(--ink); background:#fffef9; border:1px solid var(--line); border-radius:14px; overflow:hidden; font:13px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; text-align:left; }
+html,body { margin:0; min-width:0; min-height:0; height:auto; background:transparent; overflow:auto; color-scheme:light; }
+#phonebox * { box-sizing:border-box; }
+#phonebox button,#phonebox input { font:inherit; }
+#phonebox button { min-height:34px; border:0; border-radius:7px; padding:6px 11px; cursor:pointer; font-weight:650; }
+#phonebox button:disabled { opacity:.45; cursor:default; }
+#phonebox button:focus-visible,#phonebox summary:focus-visible,#phonebox input:focus-visible { outline:2px solid #c89442; outline-offset:2px; }
+#phonebox [hidden] { display:none!important; }
+#phonebox .quiet { background:transparent; color:var(--muted); }
+#phonebox .quiet:hover { background:#eff2e9; color:var(--ink); }
+#phonebox .primary { background:var(--green); color:#fff; min-width:78px; }
+#phonebox .widget-toolbar { display:flex; align-items:center; gap:3px; padding:7px 10px 0 14px; }
+#phonebox h1 { display:flex; align-items:center; gap:7px; flex:1; font-size:12px; font-weight:700; margin:0; }
+#phonebox .status-dot { width:7px; height:7px; border-radius:50%; background:#9aad94; }
+#phonebox .running .status-dot { background:#3f8c5d; box-shadow:0 0 0 3px #e6eee1; }
+#phonebox #filter-toggle { display:flex; align-items:center; gap:4px; font-size:11px; padding-inline:7px; }
+#phonebox #filter-toggle svg { width:15px; height:15px; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; }
+#phonebox .menu { position:relative; }
+#phonebox summary { display:grid; place-items:center; width:28px; min-height:34px; border-radius:7px; cursor:pointer; list-style:none; font-size:19px; color:var(--muted); }
+#phonebox summary::-webkit-details-marker { display:none; }
+#phonebox .menu button { position:absolute; right:0; z-index:2; min-width:90px; border:1px solid var(--line); background:#fffef9; box-shadow:0 4px 14px #20352c12; }
+#phonebox .timer-band { display:flex; align-items:center; gap:8px; padding:4px 14px 14px; }
+#phonebox .timer-band > div { flex:1; }
+#phonebox .phase { display:block; color:var(--muted); font-size:10px; text-transform:uppercase; letter-spacing:.12em; }
+#phonebox .time { font-size:36px; font-weight:500; letter-spacing:-1.5px; line-height:1.15; font-variant-numeric:tabular-nums; }
+#phonebox .end-session { min-width:28px; padding:3px; font-size:20px; }
+#phonebox #enable-sound { margin:0 14px 10px; padding:3px 0; min-height:28px; font-size:11px; }
+#phonebox .recommendation { border-top:1px solid var(--line); padding:13px 14px 15px; background:#f1f5ec; }
+#phonebox .task-label { display:block; margin-bottom:5px; color:#63745c; font-size:10px; font-weight:650; letter-spacing:.09em; text-transform:uppercase; }
+#phonebox .task-link { display:flex; align-items:flex-start; gap:9px; width:100%; padding:0; border-radius:0; background:none; color:var(--ink); text-align:left; font-size:16px; line-height:1.35; font-weight:650; }
+#phonebox .task-link > span:first-child { flex:1; overflow-wrap:anywhere; }
+#phonebox .open-arrow { color:#7d8e74; font-size:14px; font-weight:400; }
+#phonebox .task-score { flex:0 0 auto; align-self:center; min-width:38px; border-radius:5px; padding:3px 5px; background:#f3e5b9; color:#805f17; font-size:11px; font-weight:650; text-align:center; font-variant-numeric:tabular-nums; }
+#phonebox #queue .task-score { padding:2px 4px; background:#f7efd7; color:#896d2c; font-size:10px; }
+#phonebox .task-tags { display:flex; flex-wrap:wrap; gap:4px; margin-top:6px; }
+#phonebox .tag { padding:2px 6px; border-radius:4px; background:var(--tag-bg); color:var(--tag-fg); font-size:10px; font-weight:550; line-height:1.4; }
+#phonebox button.done-next { display:block; margin:10px 0 0 auto; min-height:32px; padding:5px 10px; background:var(--green); color:#fff; font-size:11px; }
+#phonebox .task-detail { display:flex; flex-wrap:wrap; gap:5px 8px; margin-top:7px; color:#6b7b64; font-size:10px; }
+#phonebox .task-detail span { overflow-wrap:anywhere; }
+#phonebox .task-detail:empty { display:none; }
+#phonebox .upcoming { padding:11px 14px 7px; }
+#phonebox .queue-heading { display:flex; align-items:center; gap:7px; margin-bottom:3px; color:var(--muted); font-size:10px; }
+#phonebox h2 { margin:0; font-size:10px; font-weight:600; text-transform:uppercase; letter-spacing:.08em; }
+#phonebox #queue { list-style:none; padding:0; margin:0; counter-reset:queue; }
+#phonebox #queue li { counter-increment:queue; display:flex; align-items:center; gap:9px; border-top:1px solid #eeeee6; }
+#phonebox #queue li:first-child { border:0; }
+#phonebox #queue li::before { content:counter(queue,decimal-leading-zero); color:#a3ac9e; font-size:10px; }
+#phonebox #queue .task-link { min-height:43px; padding-block:9px; align-items:center; font-size:12px; font-weight:450; }
+#phonebox .empty { margin:4px 0; color:var(--muted); font-size:12px; }
+#phonebox #filters { margin:7px 10px 5px; padding:7px 9px; max-height:200px; overflow:auto; border:1px solid var(--line); border-radius:9px; background:#fafbf5; }
+#phonebox .filter-heading { display:flex; align-items:center; justify-content:space-between; font-size:11px; }
+#phonebox .filter-heading button { font-size:10px; }
+#phonebox .filter-label { display:block; margin:4px 0; color:var(--muted); font-size:10px; }
+#phonebox .tag-options { display:flex; flex-wrap:wrap; gap:4px; }
+#phonebox .tag-options button,#phonebox .match button { min-height:30px; border:1px solid var(--line); background:#fff; color:var(--muted); font-size:10px; padding:4px 8px; }
+#phonebox .tag-options button { background:var(--tag-bg); color:var(--tag-fg); border-color:transparent; }
+#phonebox .tag-options button[aria-pressed=true] { outline:2px solid var(--ink); outline-offset:1px; }
+#phonebox .match button[aria-pressed=true] { color:var(--green); background:#eaf1e3; border-color:#a7b99b; }
+#phonebox .match { display:flex; align-items:center; gap:4px; margin:7px 0; color:var(--muted); font-size:10px; }
+#phonebox .match > span { margin-right:5px; }
+#phonebox #connect { display:grid; gap:11px; padding:18px; }
+#phonebox #connect label { display:grid; gap:5px; color:var(--muted); font-size:11px; }
+#phonebox input { width:100%; min-width:0; min-height:36px; border:1px solid var(--line); border-radius:6px; background:#fff; padding:7px; }
+#phonebox .hint { margin:0; color:var(--muted); font-size:10px; }
+#phonebox #message { margin:0; padding:9px 14px; border-top:1px solid var(--line); background:#fff5e8; color:#8c5c30; font-size:11px; }

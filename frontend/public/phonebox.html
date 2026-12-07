@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Next Task · Pomodoro</title>
+  <link rel="stylesheet" href="__WIDGET_BASE__/phonebox.css">
+  <script defer src="__WIDGET_BASE__/phonebox.js"></script>
+</head>
+<body>
+<main id="phonebox">
+  <section id="connect" hidden>
+    <strong data-copy="connect">Connect to Next Task</strong>
+    <label><span data-copy="token">Personal access token</span><input id="token" type="password" autocomplete="off" required></label>
+    <button type="button" class="primary" data-copy="connectButton">Connect</button>
+    <p class="hint" data-copy="tokenHint">Create a token in Settings → API access.</p>
+  </section>
+  <section id="widget" hidden>
+    <header class="widget-toolbar">
+      <h1><span class="status-dot" aria-hidden="true"></span>Pomodoro</h1>
+      <button id="filter-toggle" class="quiet" aria-expanded="false" aria-controls="filters"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h14M6 10h8M9 15h2"/></svg><span data-copy="filters">Filters</span><span id="filter-count"></span></button>
+      <details class="menu"><summary aria-label="Menu">⋯</summary><button id="sign-out" class="quiet" data-copy="signOut">Sign out</button></details>
+    </header>
+    <section id="filters" hidden>
+      <div class="filter-heading"><strong data-copy="filters">Filters</strong><button id="clear-filters" class="quiet" data-copy="clear">Clear</button></div>
+      <span class="filter-label" data-copy="include">Include</span><div id="include-tags" class="tag-options"></div>
+      <div class="match"><span data-copy="match">Match</span><button data-match="all" data-copy="all" aria-pressed="true">All</button><button data-match="any" data-copy="any" aria-pressed="false">Any</button></div>
+      <span class="filter-label" data-copy="exclude">Exclude</span><div id="exclude-tags" class="tag-options"></div>
+    </section>
+    <section class="timer-band" aria-label="Pomodoro">
+      <div><span id="phase" class="phase"></span><div id="time" class="time">25:00</div></div>
+      <button id="period" class="primary" disabled data-copy="start">Start</button>
+      <button id="end-session" class="quiet end-session" hidden title="End session" aria-label="End session">×</button>
+    </section>
+    <button id="enable-sound" class="quiet" data-copy="enableSound" hidden>Enable sound</button>
+    <section id="recommendation" class="recommendation" aria-label="Next task"></section>
+    <section class="upcoming"><div class="queue-heading"><h2 data-copy="upNext">Up next</h2><span id="queue-count"></span></div><ol id="queue"></ol></section>
+  </section>
+  <p id="message" role="status" hidden></p>
+</main>
+</body>
+</html>
