@@ -16,7 +16,6 @@ import type {
 import { get } from 'svelte/store';
 import { locale, LocalizedError, message, type Language, type Message, type Values } from '../i18n';
 import { emitNotificationsChanged } from '../notifications';
-import { compact, widgetToken } from '../widgetAuth';
 
 export class ApiError extends LocalizedError {
   constructor(
@@ -28,18 +27,15 @@ export class ApiError extends LocalizedError {
 }
 
 export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const token = compact ? get(widgetToken) : null;
   const response = await fetch(path, {
     ...init,
-    credentials: compact ? 'omit' : 'same-origin',
+    credentials: 'same-origin',
     headers: {
       ...(init.body ? { 'Content-Type': 'application/json' } : {}),
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...init.headers
     }
   });
   if (!response.ok) {
-    if (compact && response.status === 401 && token === get(widgetToken)) widgetToken.set(null);
     let detailMessage: Message = message('api.httpError', { status: response.status });
     try {
       const body = await response.json();

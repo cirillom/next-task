@@ -16,7 +16,7 @@ from app.auth.security import hash_password, hash_token
 from app.config import get_settings
 from app.database import SessionLocal
 from app.main import app
-from app.models import EmailVerification, Invitation, PasswordReset, User
+from app.models import EmailVerification, Invitation, PasswordReset, Tag, Task, User
 from app.routes import auth, password_recovery
 from app.services.onboarding import add_onboarding_data
 from sqlalchemy import select
@@ -36,6 +36,7 @@ def test_i18n_in_chrome(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
     # Production assets must be built before this opt-in integration check.
     monkeypatch.setattr(get_settings(), "frontend_dir", root / "frontend/dist")
     monkeypatch.setattr(get_settings(), "cookie_secure", False)
+    monkeypatch.setattr(get_settings(), "public_app_url", "")
     monkeypatch.setattr(auth, "send_email", lambda *_args: None)
     monkeypatch.setattr(password_recovery, "send_email", lambda *_args: None)
     with SessionLocal() as db:
@@ -84,6 +85,26 @@ def test_i18n_in_chrome(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
                     expires_at=expiry,
                 )
             )
+        widget_user = User(
+            email="widget@example.com",
+            display_name="Widget preview",
+            language="en",
+            password_hash=hash_password("correct horse"),
+        )
+        db.add(widget_user)
+        db.flush()
+        home = Tag(user_id=widget_user.id, name="Home", color="#e9b74c")
+        work = Tag(user_id=widget_user.id, name="Work", color="#467da8")
+        personal = Tag(user_id=widget_user.id, name="Personal", color="#9470b7")
+        for index, (title, task_tags) in enumerate(
+            [
+                ("Buy second kitchen gas cylinder", [home]),
+                ("Send the project proposal", [work]),
+                ("Book a dentist appointment", [personal]),
+                ("Water the balcony plants", [home]),
+            ]
+        ):
+            db.add(Task(user_id=widget_user.id, title=title, priority=4 - index, tags=task_tags))
         db.commit()
     with socket.socket() as port_socket:
         port_socket.bind(("127.0.0.1", 0))

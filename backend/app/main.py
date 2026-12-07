@@ -1,12 +1,14 @@
 import json
+from html import escape
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 
 from app.config import get_settings
 from app.i18n import LocalizedText, localized, parameters
+from app.phonebox import app as phonebox_api
 from app.routes import (
     access_tokens,
     auth,
@@ -77,6 +79,23 @@ app.include_router(settings.router)
 app.include_router(tags.router)
 app.include_router(tasks.router)
 app.include_router(drafts.router)
+phonebox_api.add_exception_handler(HTTPException, localized_http_error)
+phonebox_api.add_exception_handler(RequestValidationError, localized_validation_error)
+app.mount("/api/phonebox", phonebox_api)
+
+
+@app.get("/phonebox", include_in_schema=False)
+@app.get("/phonebox/", include_in_schema=False)
+@app.get("/phonebox/embed", include_in_schema=False)
+def phonebox(request: Request) -> HTMLResponse:
+    template = get_settings().frontend_dir / "phonebox.html"
+    if not template.is_file():
+        raise HTTPException(status_code=404, detail=localized("api.frontendHasNotBeenBuilt"))
+    base = get_settings().public_app_url.rstrip("/") or str(request.base_url).rstrip("/")
+    return HTMLResponse(
+        template.read_text("utf-8").replace("__WIDGET_BASE__", escape(base, quote=True)),
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 @app.get("/api/health")

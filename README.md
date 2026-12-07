@@ -20,25 +20,37 @@ be a one-time notification or a repeating alarm that must be dismissed on any de
 
 ## Compact widget view
 
-Open `/phonebox` for the compact Next card and Pomodoro view without the application
-navigation. Start or continue a Pomodoro with the existing controls; its ranked queue
-is expanded below the current task. Task editors, tag filters, actions and timer state
-use the same components and account permissions as the regular application.
+Open `/phonebox` to preview the plain HTML/CSS/JavaScript Pomodoro widget. It shows
+colored tag filters, the current task, ranking scores and the upcoming queue.
+**Done & next** completes the task and selects the next ranked task within the
+filters, preserving a running timer. With no session it starts focus on the next task.
+Task creation and editing stay in the regular application.
+
+Audio follows **Settings -> Pomodoro -> When a period ends**: a short chime or a
+repeating alarm until dismissed on either device. Connecting or starting a period
+enables audio; after a reload, tap **Enable sound** if shown. Keep the widget open
+for audible alerts; Android background playback and volume depend on the device.
 
 In the regular application, create a personal access token in **Settings -> API access**.
-For the full widget, select `profile:read`, `tasks:read`, `tasks:write`, `tags:read`,
-`tags:write`, `pomodoro:read` and `pomodoro:write`. Add `gemini:read` and `gemini:write`
-only if you use text-to-task generation. Add the HTTPS `/phonebox` URL to PhoneBox's
-**Web page** widget and paste the token into the sign-in form. Tokens never belong in
-the widget URL.
+Select `profile:read`, `tasks:read`, `tasks:write`, `tags:read`, `pomodoro:read` and
+`pomodoro:write`. In PhoneBox, use a **Custom HTML** widget and paste the HTML source
+from your server's HTTPS `/phonebox/embed` endpoint. Paste the token into the widget's
+connection form. Tokens never belong in HTML source, shortcuts or URLs.
 
-The widget uses bearer authentication, so cross-site iframe sign-in works without
-third-party cookies. Its PAT is stored in the widget's browser storage, scoped by the
-browser to the embedding site, and removed on widget sign-out or an authentication
-failure. If storage is blocked, it works in memory until the widget reloads. Widget
-sign-out forgets the token locally; revoke it in Settings to disable it everywhere.
-JavaScript on the application origin can access the stored token. Regular browser
-sessions continue to use the existing HttpOnly `SameSite=Lax` cookie.
+To open a task on the PC, configure a PhoneBox URL shortcut with ID `next-task-open`,
+URL `https://YOUR-NEXT-TASK-HOST/#/tasks?task={value}`, and a numeric value range
+from 1 to 1000000000000 with step 1. Clicking a task calls PhoneBox's existing
+`phonebox.run` bridge with its numeric ID. The PC browser uses its normal signed-in
+session. PhoneBox's **Web page** iframe does not provide this bridge; use Custom HTML.
+When previewing `/phonebox` directly in a desktop browser, task links open a new tab.
+
+The PAT-only `/api/phonebox` endpoints accept the opaque `null` origin used by
+Custom HTML; cookies are rejected and normal API permissions still apply.
+PhoneBox's sandbox blocks browser storage, so the token stays in memory until the
+widget is recreated, when it must be entered again. Direct browser previews remember
+it in local storage. Widget sign-out forgets the token; revoke it in Settings to
+disable it everywhere. JavaScript on the application origin can access tokens saved
+by direct previews. Regular browser sessions use the existing HttpOnly cookie.
 
 ## Task notifications
 
