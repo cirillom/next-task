@@ -31,11 +31,12 @@ from app.auth.rate_limit import (
 from app.auth.security import (
     create_session,
     current_session,
-    get_current_user,
+    get_session_user,
     hash_password,
     hash_token,
     normalize_email,
     replace_password,
+    require_permissions,
     verify_password,
 )
 from app.config import get_settings
@@ -167,6 +168,8 @@ def logout(
     payload: LogoutRequest | None = Body(default=None),
     db: Session = Depends(get_db),
 ) -> Message:
+    if "authorization" in request.headers:
+        raise HTTPException(status_code=403, detail=localized("api.browserSessionRequired"))
     token = request.cookies.get(get_settings().session_cookie_name)
     if token:
         session = db.scalar(select(UserSession).where(UserSession.token_hash == hash_token(token)))
@@ -185,7 +188,7 @@ def logout(
 
 
 @router.get("/me", response_model=UserRead)
-def me(user: User = Depends(get_current_user)) -> User:
+def me(user: User = Depends(require_permissions("profile:read"))) -> User:
     return user
 
 
@@ -193,7 +196,7 @@ def me(user: User = Depends(get_current_user)) -> User:
 def change_language(
     payload: LanguageUpdate,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_session_user),
 ) -> User:
     user.language = payload.language
     db.commit()
@@ -205,7 +208,7 @@ def change_password(
     payload: PasswordChange,
     request: Request,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_session_user),
 ) -> Message:
     now = datetime.now(UTC)
     key = password_change_key(user.id)
@@ -224,7 +227,7 @@ def change_password(
 
 
 @router.get("/email", response_model=EmailStatus)
-def get_email(user: User = Depends(get_current_user)) -> EmailStatus:
+def get_email(user: User = Depends(get_session_user)) -> EmailStatus:
     return email_status(user, datetime.now(UTC))
 
 
@@ -232,7 +235,7 @@ def get_email(user: User = Depends(get_current_user)) -> EmailStatus:
 def request_email(
     payload: EmailRequest,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_session_user),
 ) -> EmailStatus:
     now = datetime.now(UTC)
     key = f"email-update:{user.id}"

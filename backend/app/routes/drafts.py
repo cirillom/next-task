@@ -3,7 +3,7 @@ from pydantic import Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.auth.security import get_current_user
+from app.auth.security import require_permissions
 from app.database import get_db
 from app.i18n import localized
 from app.models import Task, User
@@ -30,7 +30,7 @@ class DraftCreate(TaskUpdate):
 @router.get("", response_model=list[TaskRead])
 def list_drafts(
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_permissions("tasks:read")),
 ) -> list[TaskRead]:
     drafts = list(
         db.scalars(
@@ -57,7 +57,7 @@ def list_drafts(
 def create_draft(
     payload: DraftCreate,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_permissions("tasks:write")),
 ) -> TaskRead:
     validate_parent(db, user.id, payload.parent_task_id)
 

@@ -724,6 +724,134 @@ try {
   await wait(`document.querySelector('.scope-warning') !== null`);
   assert.match(await evaluate(`document.querySelector('.scope-warning').textContent`), /<img/);
   assert.equal(await evaluate(`document.querySelector('.scope-warning img') !== null || window.injected === true`), false);
+  await navigate('/settings');
+  await wait(`document.querySelector('.access-token-settings form button[type="submit"]') !== null`);
+  assert.equal(await evaluate(`document.querySelectorAll('.token-permissions input:checked').length`), 0);
+  assert.ok(await evaluate(`document.querySelector('.access-token-settings button[type="submit"]').disabled`));
+  await fill('#access-token-name', 'PhoneBox');
+  for (const permission of ['profile:read', 'tasks:write', 'tags:read', 'pomodoro:write']) {
+    await evaluate(`document.querySelector('.token-permissions input[value="${permission}"]').click()`);
+  }
+  assert.ok(await evaluate(`document.querySelector('.token-permissions input[value="tasks:read"]').checked`));
+  await evaluate(`document.querySelector('.token-permissions input[value="tasks:read"]').click()`);
+  assert.equal(await evaluate(`document.querySelector('.token-permissions input[value="tasks:write"]').checked`),false);
+  await evaluate(`document.querySelector('.token-permissions input[value="tasks:write"]').click()`);
+  await fill('#access-token-password', 'correct horse');
+  await evaluate(`document.querySelector('.access-token-settings form').requestSubmit()`);
+  await wait(`document.querySelector('#created-access-token') !== null`);
+  const widgetPat = await evaluate(`document.querySelector('#created-access-token').value`);
+  const widgetHeaders = JSON.stringify({Authorization: 'Bearer ' + widgetPat});
+  const widgetTokenId = await evaluate(`fetch('/api/access-tokens').then(r=>r.json()).then(tokens=>tokens.find(t=>t.name==='PhoneBox').id)`);
+  await evaluate(`fetch('/api/auth/logout',{method:'POST'})`);
+  // The compact route uses the same cards, session, actions and ranked queue.
+  await send('Emulation.setDeviceMetricsOverride', {width:320,height:480,deviceScaleFactor:1,mobile:true}, sessionId);
+  await send('Page.navigate', {url: address + '/phonebox'}, sessionId);
+  await wait(`document.querySelector('#widget-token') !== null`);
+  await fill('#widget-token', widgetPat);
+  await evaluate(`document.querySelector('.login-card form').requestSubmit()`);
+  await wait(`document.querySelector('.phonebox .recommended-card') !== null`);
+  assert.equal(await evaluate(`document.querySelector('.topbar, .sidebar, .mobile-nav')`), null);
+  assert.ok(await evaluate(`document.body.scrollWidth <= innerWidth + 1`), 'Compact Next must fit 320px');
+  await evaluate(`document.querySelector('.start-button').click()`);
+  await wait(`document.querySelector('.focus-screen.compact .recommended-card') !== null && document.querySelector('.session-tasks .queue-row') !== null`);
+  assert.equal(await evaluate(`document.querySelector('.focus-description-editor')`), null);
+  assert.ok(await evaluate(`document.body.scrollWidth <= innerWidth + 1`), 'Compact Focus must fit 320px');
+  const widgetSession = await evaluate(`fetch('/api/pomodoro/session',{headers:${widgetHeaders},credentials:'omit'}).then(r=>r.json())`);
+  assert.equal(widgetSession.task_id, after.task_id);
+  assert.equal(widgetSession.ends_at, after.ends_at);
+  const widgetQueue = await evaluate(`(async () => {
+    const session=await fetch('/api/pomodoro/session',{headers:${widgetHeaders},credentials:'omit'}).then(r=>r.json());
+    const query=new URLSearchParams({finished:'false',actionable:'true',tag_match:session.scope.tag_match});
+    for (const id of session.scope.include_tag_ids) query.append('include_tag_id',id);
+    for (const id of session.scope.exclude_tag_ids) query.append('exclude_tag_id',id);
+    const tasks=await fetch('/api/tasks?'+query,{headers:${widgetHeaders},credentials:'omit'}).then(r=>r.json());
+    return {expected:tasks.map(t=>t.id),actual:[...document.querySelectorAll('.queue-title .task-id')].map(el=>Number(el.textContent.trim().slice(1)))};
+  })()`);
+  assert.deepEqual(widgetQueue.actual, widgetQueue.expected);
+  assert.ok(widgetQueue.actual.length > 0);
+  await evaluate(`document.querySelector('.session-tasks').scrollIntoView()`);
+  assert.ok(await evaluate(`scrollY > 0 && document.querySelector('.session-tasks').getBoundingClientRect().top < innerHeight`), 'Scrolling must reveal the queue');
+  await evaluate(`document.querySelector('.recommended-card .edit-button').click()`);
+  await wait(`document.querySelector('.task-editor .cm-content') !== null`);
+  await evaluate(`document.querySelector('.task-editor .close-icon').click()`);
+  await wait(`document.querySelector('.task-editor') === null`);
+  await evaluate(`document.querySelector('.worked-action').click()`);
+  await wait(`fetch('/api/tasks/${widgetSession.task_id}',{headers:${widgetHeaders},credentials:'omit'}).then(r=>r.json()).then(t=>Date.parse(t.last_worked_at)>Date.now()-10000)`);
+  await send('Page.navigate', {url: address + '/phonebox/?reload=1#/focus'}, sessionId);
+  await wait(`document.querySelector('.focus-screen.compact .recommended-card') !== null && document.querySelector('.running-label') !== null`);
+  const reloadedWidgetSession = await evaluate(`fetch('/api/pomodoro/session',{headers:${widgetHeaders},credentials:'omit'}).then(r=>r.json())`);
+  assert.equal(reloadedWidgetSession.task_id, widgetSession.task_id);
+  assert.equal(reloadedWidgetSession.ends_at, widgetSession.ends_at);
+  assert.equal(reloadedWidgetSession.state, 'running');
+  await evaluate(`document.querySelector('.period-button').click()`);
+  await wait(`fetch('/api/pomodoro/session',{headers:${widgetHeaders},credentials:'omit'}).then(r=>r.json()).then(s=>s.phase!=='focus')`);
+  await evaluate(`document.querySelector('.focus-header-actions button:last-child').click()`);
+  await wait(`document.querySelector('.phonebox .recommended-card') !== null`);
+  assert.equal(await evaluate(`fetch('/api/pomodoro/session',{headers:${widgetHeaders},credentials:'omit'}).then(r=>r.json())`), null);
+  await evaluate(`document.querySelector('.widget-account button').click()`);
+  await wait(`document.querySelector('#widget-token') !== null`);
+  assert.equal(await evaluate(`localStorage.getItem('next-task-widget-token')`), null);
+  const {identifier:blockedStorageScript}=await send('Page.addScriptToEvaluateOnNewDocument', {source:`Object.defineProperty(window,'localStorage',{get(){throw new DOMException('Blocked','SecurityError');}});`}, sessionId);
+  await send('Page.navigate',{url:address+'/phonebox?storage=blocked'},sessionId);
+  await wait(`document.querySelector('#widget-token') !== null`);
+  await fill('#widget-token',widgetPat);
+  await evaluate(`document.querySelector('.login-card form').requestSubmit()`);
+  await wait(`document.querySelector('.phonebox .recommended-card') !== null`);
+  await evaluate(`document.querySelector('.widget-account button').click()`);
+  await wait(`document.querySelector('#widget-token') !== null`);
+  await send('Page.removeScriptToEvaluateOnNewDocument',{identifier:blockedStorageScript},sessionId);
+  // PhoneBox's exact iframe sandbox, hosted on a different site with cookies blocked.
+  await send('Network.enable', {}, sessionId);
+  await send('Network.setCookieControls', {enableThirdPartyCookieRestriction:true,disableThirdPartyCookieMetadata:false,disableThirdPartyCookieHeuristics:false}, sessionId);
+  await send('Page.navigate', {url: address.replace('127.0.0.1','localhost')}, sessionId);
+  await wait(`location.hostname === 'localhost' && document.querySelector('.login-card') !== null`);
+  await evaluate(`{const frame=document.createElement('iframe');frame.sandbox='allow-scripts allow-same-origin allow-forms allow-modals allow-downloads';frame.src=${JSON.stringify(address + '/phonebox')};frame.style='width:320px;height:480px;border:0';document.body.replaceChildren(frame);}`);
+  let frameId;
+  let frameSessionId=sessionId;
+  for (let attempt=0;attempt<100 && !frameId;attempt++) {
+    const {targetInfos}=await send('Target.getTargets');
+    const iframeTarget=targetInfos.find(target=>target.type==='iframe' && target.url.includes('/phonebox'));
+    if (iframeTarget) {
+      frameSessionId=(await send('Target.attachToTarget',{targetId:iframeTarget.targetId,flatten:true})).sessionId;
+      await send('Page.enable',{},frameSessionId);
+      frameId=(await send('Page.getFrameTree',{},frameSessionId)).frameTree.frame.id;
+      break;
+    }
+    const tree=await send('Page.getFrameTree', {}, sessionId);
+    frameId=tree.frameTree.childFrames?.find(frame=>frame.frame.url.includes('/phonebox'))?.frame.id;
+    if (!frameId) await delay(50);
+  }
+  assert.ok(frameId, 'Cross-site widget frame must load: '+JSON.stringify(await send('Target.getTargets')));
+  await send('Page.enable',{},frameSessionId);
+  await send('Runtime.enable',{},frameSessionId);
+  const {executionContextId}=await send('Page.createIsolatedWorld', {frameId,worldName:'widget-test'}, frameSessionId);
+  const frameEvaluate=async expression=>{
+    const result=await send('Runtime.evaluate',{expression,contextId:executionContextId,awaitPromise:true,returnByValue:true,userGesture:true},frameSessionId);
+    if (result.exceptionDetails) throw new Error(result.exceptionDetails.text);
+    return result.result.value;
+  };
+  for (let attempt=0;attempt<100 && !await frameEvaluate(`!!document.querySelector('#widget-token')`);attempt++) await delay(50);
+  assert.equal(await frameEvaluate(`fetch('/api/auth/me').then(r=>r.status)`),401);
+  await frameEvaluate(`{const input=document.querySelector('#widget-token');input.value=${JSON.stringify(widgetPat)};input.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('.login-card form').requestSubmit();}`);
+  for (let attempt=0;attempt<100 && !await frameEvaluate(`!!document.querySelector('.recommended-card')`);attempt++) await delay(50);
+  assert.ok(await frameEvaluate(`!!document.querySelector('.recommended-card')`), 'PAT must authenticate inside the PhoneBox sandbox without cookies');
+  const embeddedLayout=await frameEvaluate(`({width:innerWidth,scrollWidth:document.body.scrollWidth})`);
+  assert.ok(embeddedLayout.scrollWidth <= embeddedLayout.width + 1, 'Embedded widget must fit 320px: '+JSON.stringify(embeddedLayout));
+  // Revocation on the normal app must sign the widget out on its next API request.
+  await send('Page.navigate', {url: address + '/#/settings'}, sessionId);
+  await wait(`document.querySelector('input[autocomplete="username"]') !== null`);
+  await fill('input[autocomplete="username"]','en@example.com');
+  await fill('input[autocomplete="current-password"]','correct horse');
+  await evaluate(`document.querySelector('.login-card form').requestSubmit()`);
+  await wait(`document.querySelector('.access-token-settings .token-row') !== null`);
+  assert.equal(await evaluate(`document.querySelector('#created-access-token')`),null);
+  await evaluate(`document.querySelector('.access-token-settings .token-row button').click()`);
+  await wait(`fetch('/api/access-tokens').then(r=>r.json()).then(tokens=>!tokens.some(t=>t.id===${widgetTokenId}))`);
+  assert.equal(await evaluate(`fetch('/api/tasks',{headers:${widgetHeaders},credentials:'omit'}).then(r=>r.status)`),401);
+  await evaluate(`localStorage.setItem('next-task-widget-token',${JSON.stringify(widgetPat)})`);
+  await send('Page.navigate',{url:address+'/phonebox'},sessionId);
+  await wait(`document.querySelector('#widget-token') !== null`);
+  assert.equal(await evaluate(`localStorage.getItem('next-task-widget-token')`),null);
   await evaluate(`fetch('/api/auth/logout',{method:'POST'})`);
   await send('Emulation.setDeviceMetricsOverride', {width:390,height:844,deviceScaleFactor:1,mobile:true}, sessionId);
   for (const language of ['en', 'pt-BR']) {

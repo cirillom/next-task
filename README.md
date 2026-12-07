@@ -18,6 +18,28 @@ or ending a period on one signed-in device is reflected on the others. The timer
 a shared UTC deadline rather than per-second writes. In Settings, period-end audio can
 be a one-time notification or a repeating alarm that must be dismissed on any device.
 
+## Compact widget view
+
+Open `/phonebox` for the compact Next card and Pomodoro view without the application
+navigation. Start or continue a Pomodoro with the existing controls; its ranked queue
+is expanded below the current task. Task editors, tag filters, actions and timer state
+use the same components and account permissions as the regular application.
+
+In the regular application, create a personal access token in **Settings -> API access**.
+For the full widget, select `profile:read`, `tasks:read`, `tasks:write`, `tags:read`,
+`tags:write`, `pomodoro:read` and `pomodoro:write`. Add `gemini:read` and `gemini:write`
+only if you use text-to-task generation. Add the HTTPS `/phonebox` URL to PhoneBox's
+**Web page** widget and paste the token into the sign-in form. Tokens never belong in
+the widget URL.
+
+The widget uses bearer authentication, so cross-site iframe sign-in works without
+third-party cookies. Its PAT is stored in the widget's browser storage, scoped by the
+browser to the embedding site, and removed on widget sign-out or an authentication
+failure. If storage is blocked, it works in memory until the widget reloads. Widget
+sign-out forgets the token locally; revoke it in Settings to disable it everywhere.
+JavaScript on the application origin can access the stored token. Regular browser
+sessions continue to use the existing HttpOnly `SameSite=Lax` cookie.
+
 ## Task notifications
 
 Users can opt in per device in **Settings -> Task reminders** to receive Web Push
@@ -563,3 +585,38 @@ evaluator. Finished tasks score zero and are excluded from the normal Next queue
 
 REST routes live under `/api`. With the backend running, interactive OpenAPI docs
 are at `http://localhost:8000/api/docs`; the health check is `/api/health`.
+
+Create named personal access tokens in **Settings -> API access**, confirming your
+current password and explicitly choosing permissions. The raw token is shown once;
+the server stores only its SHA-256 hash. Tokens expire after 90 days, can be revoked
+individually, and are all revoked when the password changes or is reset. Token
+creation, listing and revocation use `/api/access-tokens` and require a browser
+session; PATs cannot manage tokens or account credentials.
+
+Send the token as `Authorization: Bearer <token>` over HTTPS. Tokens in query strings
+are not accepted. Existing account ownership checks apply to every request. An invalid
+or expired bearer returns `401`; a missing permission returns `403`, even if a valid
+browser cookie is also present. No CORS or cookie policies have been relaxed.
+
+Permissions are selected per resource. `:write` requires the corresponding `:read`;
+there is no default permission grant, wildcard, or account-management scope.
+
+| Permission | Reads | Writes with `:write` |
+| --- | --- | --- |
+| `profile:read` | Your profile through `/api/auth/me` | No write permission |
+| `tasks:read`, `tasks:write` | Tasks and drafts, including attached tags and task relationship metadata | Create, edit, finish, abandon, restore, block, unblock and delete tasks/drafts |
+| `tags:read`, `tags:write` | Tag definitions, hierarchy and task counts | Create, edit, merge and delete tags and their relationships; merges update task tag assignments |
+| `pomodoro:read`, `pomodoro:write` | Timer settings and session state, including pinned task and scope IDs | Change settings, scope and pinned task; start, skip, dismiss or end a session |
+| `notifications:read`, `notifications:write` | Notifications, including task titles, and device subscription metadata | Set timezone, manage subscriptions, send test notifications and mark read |
+| `settings:read`, `settings:write` | Scoring formula | Change scoring formula |
+| `gemini:read`, `gemini:write` | Masked integration status and available models | Generate task drafts using the configured Gemini key; also requires `tasks:read` and `tags:read` |
+
+Reference search and batch resolution require both `tasks:read` and `tags:read`,
+including the read-only `POST /api/references/resolve` endpoint. Gemini key/model
+management and account email/password/language changes require a browser session.
+
+For example, in Nushell, with the token already set in your environment:
+
+```nu
+http get --headers {Authorization: $"Bearer ($env.NEXT_TASK_PAT)"} https://tasks.example.com/api/tasks
+```

@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.auth.security import get_current_user
+from app.auth.security import require_permissions
 from app.database import get_db
 from app.i18n import error_detail, localized
 from app.models import Task, User
@@ -21,7 +21,9 @@ router = APIRouter(tags=["settings"])
 
 
 @router.get("/api/settings/scoring", response_model=ScoringSettings)
-def get_scoring_settings(user: User = Depends(get_current_user)) -> ScoringSettings:
+def get_scoring_settings(
+    user: User = Depends(require_permissions("settings:read")),
+) -> ScoringSettings:
     return ScoringSettings(scoring_formula=user.scoring_formula or DEFAULT_SCORING_FORMULA)
 
 
@@ -29,7 +31,7 @@ def get_scoring_settings(user: User = Depends(get_current_user)) -> ScoringSetti
 def update_scoring_settings(
     payload: ScoringSettings,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_permissions("settings:write")),
 ) -> ScoringSettings:
     try:
         validate_formula(payload.scoring_formula)

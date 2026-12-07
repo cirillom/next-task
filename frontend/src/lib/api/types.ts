@@ -13,6 +13,14 @@ export interface EmailStatus {
   pending_email: string | null;
 }
 
+export interface PersonalAccessToken {
+  id: number;
+  name: string;
+  permissions: string[];
+  created_at: string;
+  expires_at: string;
+}
+
 export interface TagSummary {
   id: number;
   name: string;

@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from app.auth.security import get_current_user
+from app.auth.security import require_permissions
 from app.database import get_db
 from app.models import Tag, TagRelationship, Task, User
 
@@ -60,7 +60,7 @@ def search_references(
     query: str = Query(default="", max_length=120),
     limit: int = Query(default=20, ge=1, le=50),
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_permissions("tasks:read", "tags:read")),
 ) -> list[ReferenceResult]:
     query = query.strip()
     pattern = f"%{query}%"
@@ -92,7 +92,7 @@ def search_references(
 def resolve_references(
     payload: ReferenceBatch,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_permissions("tasks:read", "tags:read")),
 ) -> list[ReferenceResult]:
     keys = list(dict.fromkeys((item.kind, item.id) for item in payload.items))
     task_ids = {id for kind, id in keys if kind == "task"}

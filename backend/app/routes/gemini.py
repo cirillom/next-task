@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.auth.security import get_current_user
+from app.auth.security import get_session_user, require_permissions
 from app.config import get_settings
 from app.database import get_db
 from app.gemini_schemas import (
@@ -34,7 +34,9 @@ def integration_status(user: User) -> GeminiSettingsRead:
 
 
 @router.get("/api/integrations/gemini", response_model=GeminiSettingsRead)
-def get_gemini_settings(user: User = Depends(get_current_user)) -> GeminiSettingsRead:
+def get_gemini_settings(
+    user: User = Depends(require_permissions("gemini:read")),
+) -> GeminiSettingsRead:
     return integration_status(user)
 
 
@@ -42,7 +44,7 @@ def get_gemini_settings(user: User = Depends(get_current_user)) -> GeminiSetting
 def save_gemini_key(
     payload: GeminiKeyUpdate,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_session_user),
 ) -> GeminiSettingsRead:
     try:
         user.gemini_api_key_encrypted = encrypt_credential(payload.api_key)
@@ -54,7 +56,9 @@ def save_gemini_key(
 
 
 @router.get("/api/integrations/gemini/models", response_model=list[GeminiModelRead])
-def get_gemini_models(user: User = Depends(get_current_user)) -> list[GeminiModelRead]:
+def get_gemini_models(
+    user: User = Depends(require_permissions("gemini:read")),
+) -> list[GeminiModelRead]:
     if not user.gemini_api_key_encrypted:
         raise HTTPException(
             status_code=409, detail=localized("api.addAGeminiApiKeyBeforeChoosingAModel")
@@ -71,7 +75,7 @@ def get_gemini_models(user: User = Depends(get_current_user)) -> list[GeminiMode
 def save_gemini_model(
     payload: GeminiModelUpdate,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_session_user),
 ) -> GeminiSettingsRead:
     available = get_gemini_models(user)
     if payload.model not in {item.id for item in available}:
@@ -86,7 +90,7 @@ def save_gemini_model(
 @router.delete("/api/integrations/gemini", response_model=GeminiSettingsRead)
 def delete_gemini_key(
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_session_user),
 ) -> GeminiSettingsRead:
     user.gemini_api_key_encrypted = None
     user.gemini_model = None
@@ -105,7 +109,7 @@ def _normalize_tag(value: str) -> str:
 def text_to_task(
     payload: TextToTaskRequest,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_permissions("gemini:write", "tasks:read", "tags:read")),
 ) -> TextToTaskDraft:
     if not user.gemini_api_key_encrypted:
         raise HTTPException(

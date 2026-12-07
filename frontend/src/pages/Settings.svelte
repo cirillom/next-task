@@ -3,6 +3,7 @@
   import { onMount, createEventDispatcher } from 'svelte';
   import { api } from '../lib/api/client';
   import AccountSettings from '../lib/components/AccountSettings.svelte';
+  import AccessTokenSettings from '../lib/components/AccessTokenSettings.svelte';
   import GeminiSettings from '../lib/components/GeminiSettings.svelte';
   import NotificationSettings from '../lib/components/NotificationSettings.svelte';
   import PomodoroSettings from '../lib/components/PomodoroSettings.svelte';
@@ -83,5 +84,6 @@
       <AppButton type="submit" variant="primary">{$t('ui.settings.changePassword')}</AppButton>
     </form>
   </section>
+  <AccessTokenSettings />
   <section class="panel"><h2>{$t('ui.settings.about')}</h2><p>{$t('ui.settings.nextTaskCalculatesScoresWhenYouViewYour')}</p><p class="muted">{$t('ui.settings.offlineModeCachesThisApplicationShellOnlyTask')}</p><p class="muted">{$t('ui.settings.nextTaskV', { value1: packageInfo.version })}</p></section>
 </div>

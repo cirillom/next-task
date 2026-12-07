@@ -8,6 +8,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from app.config import get_settings
 from app.i18n import LocalizedText, localized, parameters
 from app.routes import (
+    access_tokens,
     auth,
     drafts,
     gemini,
@@ -65,6 +66,7 @@ async def localized_validation_error(request: Request, error: RequestValidationE
 
 
 app.include_router(auth.router)
+app.include_router(access_tokens.router)
 app.include_router(invitations.router)
 app.include_router(password_recovery.router)
 app.include_router(gemini.router)

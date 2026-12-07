@@ -12,6 +12,7 @@
   import { cleanTagScope, emptyTagScope } from '../lib/tagScope';
 
   export let userId: number;
+  export let compact = false;
   const dispatch = createEventDispatcher<{ openTask: number; startFocus: NextScope; createBlocker: { taskId: number; title: string } }>();
 
   let tasks: Task[] = [];
@@ -47,7 +48,8 @@
 
   function updateScope(next: NextScope) {
     scope = cleanTagScope(next, new Set(tags.map((tag) => tag.id)));
-    localStorage.setItem(`next-task-scope:${userId}`, JSON.stringify(scope));
+    try { localStorage.setItem(`next-task-scope:${userId}`, JSON.stringify(scope)); }
+    catch { /* Filters remain usable when embedded storage is blocked. */ }
     void loadTasks();
   }
 
@@ -64,7 +66,7 @@
         try {
           saved = JSON.parse(localStorage.getItem(`next-task-scope:${userId}`) || 'null') as Partial<NextScope> | null;
         } catch {
-          localStorage.removeItem(`next-task-scope:${userId}`);
+          // Missing, invalid or blocked storage falls back to the default scope.
         }
         const valid = new Set(tags.map((tag) => tag.id));
         scope = cleanTagScope(saved, valid);
@@ -88,7 +90,7 @@
   });
 </script>
 
-<div class="page-heading">
+<div class="page-heading" class:compact>
   <div><p class="eyebrow">{$t('ui.next.rankedForYou')}</p><h1>{$t('ui.next.nextTask')}</h1></div>
   <AppButton variant="primary" on:click={() => dispatch('openTask', 0)}>{$t('ui.focus.newTask')}</AppButton>
 </div>
@@ -144,6 +146,9 @@
 {/if}
 
 <style>
+  .page-heading.compact { align-items: center; margin-bottom: .75rem; }
+  .page-heading.compact h1 { font-size: 1.5rem; }
+  .page-heading.compact .eyebrow { display: none; }
   .next-filters { margin-bottom: .8rem; }
   .next-filters > button { border: 1px solid var(--line); border-radius: .5rem; background: #fff; color: var(--forest-2); padding: .45rem .65rem; font: inherit; font-size: .85rem; font-weight: 700; cursor: pointer; }
   .filter-panel { width: min(34rem, 100%); max-height: 22rem; overflow-y: auto; margin-top: .5rem; border: 1px solid var(--line); border-radius: .65rem; background: #fff; padding: .75rem; }

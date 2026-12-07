@@ -3,7 +3,7 @@ from sqlalchemy import delete, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.auth.security import get_current_user
+from app.auth.security import require_permissions
 from app.database import get_db
 from app.i18n import localized
 from app.models import Tag, TagRelationship, TaskTag, User
@@ -182,7 +182,7 @@ def tag_read(db: Session, tag: Tag, display_names: dict[int, str] | None = None)
 @router.get("", response_model=list[TagRead])
 def list_tags(
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_permissions("tags:read")),
 ) -> list[TagRead]:
     tags = db.scalars(select(Tag).where(Tag.user_id == user.id).order_by(Tag.name, Tag.id)).all()
     names = tag_display_names(db, user.id)
@@ -193,7 +193,7 @@ def list_tags(
 def create_tag(
     payload: TagCreate,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_permissions("tags:write")),
 ) -> TagRead:
     lock_tag_writes(db)
     parent = (
@@ -228,7 +228,7 @@ def update_tag(
     tag_id: int,
     payload: TagUpdate,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_permissions("tags:write")),
 ) -> TagRead:
     lock_tag_writes(db)
     tag = get_tag(db, user.id, tag_id)
@@ -270,7 +270,7 @@ def preview_merge(
     tag_id: int,
     destination_tag_id: int,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_permissions("tags:read")),
 ) -> TagMergePreview:
     source = get_tag(db, user.id, tag_id)
     destination = get_tag(db, user.id, destination_tag_id)
@@ -283,7 +283,7 @@ def merge_tag(
     tag_id: int,
     payload: TagMergeCreate,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_permissions("tags:write")),
 ) -> TagRead:
     lock_tag_writes(db)
     source = get_tag(db, user.id, tag_id)
@@ -322,7 +322,7 @@ def merge_tag(
 def delete_tag(
     tag_id: int,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_permissions("tags:write")),
 ) -> Response:
     lock_tag_writes(db)
     tag = get_tag(db, user.id, tag_id)
@@ -358,7 +358,7 @@ def add_parent(
     tag_id: int,
     payload: TagRelationshipCreate,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_permissions("tags:write")),
 ) -> TagRead:
     lock_tag_writes(db)
     child = get_tag(db, user.id, tag_id)
@@ -384,7 +384,7 @@ def remove_parent(
     tag_id: int,
     parent_tag_id: int,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_permissions("tags:write")),
 ) -> TagRead:
     lock_tag_writes(db)
     child = get_tag(db, user.id, tag_id)
