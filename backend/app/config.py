@@ -27,6 +27,33 @@ class Settings(BaseSettings):
     vapid_subject: str = ""
     notifier_interval_seconds: int = 60
 
+    mcp_enabled: bool = True
+    mcp_public_url: str = ""
+    mcp_read_only: bool = False
+    mcp_allow_static_pat: bool = True
+    mcp_oauth_db_path: Path | None = None
+    oauth_access_token_ttl_seconds: int = 3600
+    oauth_refresh_token_ttl_seconds: int = 2592000
+
+    @property
+    def resolved_mcp_public_url(self) -> str:
+        raw = (self.mcp_public_url or self.public_app_url or "http://localhost:8000").strip()
+        return raw.rstrip("/")
+
+    @property
+    def mcp_resource_url(self) -> str:
+        return f"{self.resolved_mcp_public_url}/mcp"
+
+    @property
+    def resolved_mcp_oauth_db_path(self) -> Path:
+        if self.mcp_oauth_db_path is not None:
+            return self.mcp_oauth_db_path
+        if self.database_url.startswith("sqlite:///"):
+            raw = self.database_url.removeprefix("sqlite:///")
+            if raw and raw != ":memory:":
+                return Path(raw).parent / "mcp-oauth.sqlite3"
+        return Path("./data/mcp-oauth.sqlite3")
+
 
 @lru_cache
 def get_settings() -> Settings:
