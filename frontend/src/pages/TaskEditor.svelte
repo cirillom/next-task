@@ -4,7 +4,7 @@
   import { createEventDispatcher, onMount } from 'svelte';
   import { dialog, confirmClose } from '../lib/keyboard';
   import { api } from '../lib/api/client';
-  import { localDateTime } from '../lib/format';
+  import { formatDateTime, localDateTime } from '../lib/format';
   import type { Task, TaskInput, TaskSummary } from '../lib/api/types';
   import BlockTaskModal from '../lib/components/BlockTaskModal.svelte';
   import TaskCompletionDialog from '../lib/components/TaskCompletionDialog.svelte';
@@ -326,7 +326,10 @@
       </div>
       <div class="editor-header-actions">
         {#if task}
-          {#if !isDraft && !task.abandoned_by_task_id}
+          {#if task.abandoned_by_task_id}<span class="abandoned-badge" title={task.abandoned_at ? formatDateTime(task.abandoned_at) : undefined}>{$t('ui.taskAbandonment.abandoned')}</span>{/if}
+          {#if task.abandoned_by_task_id === task.id}
+            <TaskAbandonment {task} disabled={busy} on:abandon={() => void runTaskAction(() => api.abandonTask(task!.id), 'ui.taskAbandonment.couldNotAbandonTask')} on:restore={() => void runTaskAction(() => api.restoreTask(task!.id), 'ui.taskAbandonment.couldNotRestoreTask')} on:open={(event) => dispatch('openTask', event.detail)} />
+          {:else if !isDraft && !task.abandoned_by_task_id}
             <TaskAction icon={task.finished_at ? 'reopen' : 'finish'} label={task.finished_at ? $t('ui.taskCard.reopen') : $t('ui.nextTaskCard.finish')} className="finish-action" disabled={busy} on:click={toggleFinished} />
             <TaskAbandonment {task} disabled={busy} on:abandon={() => void runTaskAction(() => api.abandonTask(task!.id), 'ui.taskAbandonment.couldNotAbandonTask')} on:restore={() => void runTaskAction(() => api.restoreTask(task!.id), 'ui.taskAbandonment.couldNotRestoreTask')} on:open={(event) => dispatch('openTask', event.detail)} />
             <TaskAction icon="block" label={task.current_block ? $t('ui.taskCard.manageBlocks') : $t('ui.nextTaskCard.block')} className="quick-action block-action" disabled={busy} active={!!task.current_block} on:click={() => (blockModalOpen = true)} />
@@ -354,7 +357,7 @@
       {#if isDraft}
         <p class="notice draft-notice">{$t('ui.taskEditor.youCanKeepEditingThisDraftOrSave')}</p>
       {/if}
-      {#if task?.abandoned_by_task_id}
+      {#if task?.abandoned_by_task_id && task.abandoned_by_task_id !== task.id}
         <TaskAbandonment {task} disabled={busy} on:abandon={() => void runTaskAction(() => api.abandonTask(task!.id), 'ui.taskAbandonment.couldNotAbandonTask')} on:restore={() => void runTaskAction(() => api.restoreTask(task!.id), 'ui.taskAbandonment.couldNotRestoreTask')} on:open={(event) => dispatch('openTask', event.detail)} />
       {/if}
       <TaskForm

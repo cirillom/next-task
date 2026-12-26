@@ -1,6 +1,6 @@
 ﻿<script lang="ts">
   export let label: string;
-  export let icon: 'finish' | 'reopen' | 'worked' | 'block' | 'abandon' | 'restore';
+  export let icon: 'finish' | 'reopen' | 'worked' | 'block' | 'abandon';
   export let disabled = false;
   export let active = false;
   export let compact = true;
@@ -13,7 +13,7 @@
   <svg viewBox="0 0 24 24" aria-hidden="true">
     {#if icon === 'finish'}
       <path d="m5 12.5 4.2 4.2L19 7" />
-    {:else if icon === 'reopen' || icon === 'restore'}
+    {:else if icon === 'reopen'}
       <path d="M4.8 9A8 8 0 1 1 4 14M4 4v5h5" />
     {:else if icon === 'worked'}
       <circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3.2 2" />

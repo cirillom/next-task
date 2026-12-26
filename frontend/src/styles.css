@@ -63,6 +63,9 @@ dt { color: var(--muted); } dd { margin: 0; }
 .task-list { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: .85rem; }
 .task-card { min-width: 0; max-width: 100%; position: relative; padding: 1.05rem 1.1rem; border: 1px solid var(--line); border-left: 4px solid var(--forest-2); border-radius: .8rem; background: var(--paper); box-shadow: 0 6px 18px rgba(32, 46, 39, .05); }
 .task-card.blocked { border-left-color: #bb623f; } .task-card.finished { opacity: .76; border-left-color: #819188; }
+.task-card.abandoned { border: 1px dashed #aaa69b; background: repeating-linear-gradient(135deg, #e9e6dd 0 10px, #e5e2d8 10px 20px); color: #59625e; box-shadow: none; }
+.task-card.abandoned .card-title { color: inherit; font-weight: 600; } .task-card.abandoned .tag-row { filter: grayscale(1); opacity: .7; }
+.abandoned-badge { flex: 0 0 auto; border-radius: 999px; background: #68706c; color: #fff; padding: .2rem .6rem; font-size: .72rem; font-weight: 750; white-space: nowrap; }
 .card-heading { display: grid; grid-template-columns: minmax(0, 1fr) fit-content(45%); align-items: start; gap: .35rem .75rem; }
 .card-title { grid-area: 1 / 1; min-width: 0; overflow-wrap: anywhere; }
 .card-header-actions { grid-area: 1 / 2; display: flex; align-items: center; justify-content: flex-end; gap: .35rem; }

@@ -261,3 +261,33 @@ def test_ownership_invalid_transitions_and_existing_completion_are_preserved(
     assert client.post(f"/api/tasks/{draft['id']}/abandon").status_code == 409
     with SessionLocal() as db:
         assert db.get(Task, task["id"]).finished_at is not None
+
+
+def test_finished_child_stays_only_finished_when_parent_is_abandoned(
+    logged_in_client: Callable[[str], TestClient],
+) -> None:
+    client = logged_in_client("owner@example.com")
+    parent = create(client, "Parent")
+    child = create(client, "Finished child", parent_task_id=parent["id"])
+    act(client, child, "finish")
+    act(client, parent, "abandon")
+    assert client.get(f"/api/tasks/{child['id']}").json()["abandoned_by_task_id"] is None
+    assert listed(client, finished=True) == {child["id"]}
+    assert listed(client, finished=True, abandoned="only") == set()
+    assert listed(client, abandoned="only") == {parent["id"]}
+    assert act(client, child, "reopen")["abandoned_by_task_id"] == parent["id"]
+
+
+def test_moving_finished_branch_under_abandoned_parent_releases_blocks(
+    logged_in_client: Callable[[str], TestClient],
+) -> None:
+    client = logged_in_client("owner@example.com")
+    abandoned = create(client, "Abandoned parent")
+    finished = create(client, "Finished")
+    act(client, finished, "finish")
+    child = create(client, "Late child", parent_task_id=finished["id"])
+    dependent = create(client, "Dependent")
+    client.post(f"/api/tasks/{dependent['id']}/block", json={"blocking_task_id": child["id"]})
+    act(client, abandoned, "abandon")
+    client.patch(f"/api/tasks/{finished['id']}", json={"parent_task_id": abandoned["id"]})
+    assert client.get(f"/api/tasks/{dependent['id']}").json()["active_blocks"] == []

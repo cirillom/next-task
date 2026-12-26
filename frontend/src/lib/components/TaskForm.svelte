@@ -255,9 +255,9 @@
       <div class="relation-group">
         <strong>{$t('ui.taskForm.children')} {#if taskDetails?.subtasks.length}<small>{$t('ui.taskForm.complete', { value1: completedSubtasks, value2: taskDetails.subtasks.length })}</small>{/if}</strong>
         {#each taskDetails?.subtasks || [] as subtask (subtask.id)}
-          <div class:finished={!!subtask.finished_at} class="subtask-row">
-            <button type="button" class="subtask-toggle" class:finished={!!subtask.finished_at} disabled={busy || creatingTag || !!subtask.abandoned_by_task_id} aria-label={subtask.finished_at ? $t('ui.taskForm.reopen', { value1: subtask.title }) : $t('ui.taskForm.finish', { value1: subtask.title })} on:click={() => dispatch('toggleSubtask', subtask)}>{subtask.finished_at ? '✓' : '○'}</button>
-            <button type="button" class="subtask-open" on:click={() => dispatch('openTask', subtask.id)}>{subtask.title}{subtask.abandoned_by_task_id ? ' (abandoned)' : ''}</button>
+          <div class:finished={!!subtask.finished_at} class:abandoned={!!subtask.abandoned_by_task_id} class="subtask-row">
+            <button type="button" class="subtask-toggle" class:finished={!!subtask.finished_at} disabled={busy || creatingTag || !!subtask.abandoned_by_task_id} aria-label={subtask.finished_at ? $t('ui.taskForm.reopen', { value1: subtask.title }) : $t('ui.taskForm.finish', { value1: subtask.title })} on:click={() => dispatch('toggleSubtask', subtask)}>{subtask.finished_at ? '✓' : subtask.abandoned_by_task_id ? '–' : '○'}</button>
+            <button type="button" class="subtask-open" on:click={() => dispatch('openTask', subtask.id)}>{subtask.title}{#if subtask.abandoned_by_task_id}{' '}<span class="abandoned-badge">{$t('ui.taskAbandonment.abandoned')}</span>{/if}</button>
             <small>#{subtask.id}</small>
             <AppButton className="relation-remove" disabled={busy} on:click={() => dispatch('detachChild', subtask)}>{$t('ui.blockTaskModal.remove')}</AppButton>
           </div>
@@ -360,7 +360,7 @@
   }
 
   .subtask-row:hover { background: #f0eee7; }
-  .subtask-row.finished { color: var(--muted); }
+  .subtask-row.finished, .subtask-row.abandoned { color: var(--muted); }
   .subtask-row small { color: var(--muted); font-size: .7rem; }
   .subtask-row :global(.relation-remove) { min-height: 1.55rem; padding: .2rem .45rem; font-size: .7rem; }
 

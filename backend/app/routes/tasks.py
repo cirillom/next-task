@@ -53,25 +53,39 @@ def task_summary(task: Task) -> TaskSummary:
     )
 
 
-def hierarchy_rank_metadata(
-    task: Task, scoring: ScoringPlan
-) -> tuple[float, int | None, float | None]:
-    own_score = round(score_task(task, scoring.now, scoring.formula), 2)
-    if task.finished_at is not None or task.abandoned_by_task_id is not None:
-        return own_score, None, None
+def is_active(task: Task) -> bool:
+    return task.finished_at is None and task.abandoned_by_task_id is None
 
-    ranking_score = own_score
+
+def waiting_tasks(task: Task, blocked_tasks: dict[int, list[Task]]) -> list[Task]:
+    """Return active tasks that need this one first: ancestors, blocked tasks, and theirs."""
+    if not is_active(task):
+        return []
+    found: dict[int, Task] = {}
+    pending = [task]
+    while pending:
+        current = pending.pop(0)
+        candidates = [item for item in blocked_tasks.get(current.id, []) if is_active(item)]
+        if current.parent is not None:
+            candidates.append(current.parent)
+        for candidate in candidates:
+            if candidate.id != task.id and candidate.id not in found:
+                found[candidate.id] = candidate
+                pending.append(candidate)
+    return [item for item in found.values() if is_active(item)]
+
+
+def rank_metadata_for(
+    task: Task, waiting: list[Task], scoring: ScoringPlan
+) -> tuple[float, int | None, float | None]:
+    ranking_score = round(score_task(task, scoring.now, scoring.formula), 2)
     source_task_id: int | None = None
     source_score: float | None = None
-    ancestor = task.parent
-    while ancestor is not None:
-        if ancestor.finished_at is None and ancestor.abandoned_by_task_id is None:
-            ancestor_score = round(score_task(ancestor, scoring.now, scoring.formula), 2)
-            if ancestor_score > ranking_score:
-                ranking_score = ancestor_score
-                source_task_id = ancestor.id
-                source_score = ancestor_score
-        ancestor = ancestor.parent
+    for source in waiting:
+        score = round(score_task(source, scoring.now, scoring.formula), 2)
+        if score > ranking_score:
+            ranking_score = source_score = score
+            source_task_id = source.id
     return ranking_score, source_task_id, source_score
 
 
@@ -142,39 +156,34 @@ def hierarchy_ranked_task_reads(db: Session, tasks: list[Task]) -> list[TaskRead
     if not tasks:
         return []
 
-    task_ids = {task.id for task in tasks}
-    scoring_tasks = list(tasks)
-    scoring_ids = set(task_ids)
-    for task in tasks:
-        ancestor = task.parent
-        while ancestor is not None:
-            if (
-                ancestor.id not in scoring_ids
-                and ancestor.finished_at is None
-                and ancestor.abandoned_by_task_id is None
-            ):
-                scoring_tasks.append(ancestor)
-                scoring_ids.add(ancestor.id)
-            ancestor = ancestor.parent
-    scoring = plan_scoring(scoring_tasks)
+    blocked_tasks: dict[int, list[Task]] = {}
+    for blocker_id, blocked in db.execute(
+        select(TaskBlock.blocking_task_id, Task)
+        .join(Task, TaskBlock.task_id == Task.id)
+        .where(
+            Task.user_id == tasks[0].user_id,
+            TaskBlock.blocking_task_id.is_not(None),
+            TaskBlock.unblocked_at.is_(None),
+        )
+        .order_by(TaskBlock.id)
+    ):
+        blocked_tasks.setdefault(blocker_id, []).append(blocked)
+    waiting = {task.id: waiting_tasks(task, blocked_tasks) for task in tasks}
+    scoring_tasks = {task.id: task for task in tasks}
+    for sources in waiting.values():
+        scoring_tasks.update((source.id, source) for source in sources)
+    scoring = plan_scoring(scoring_tasks.values())
     own_scores = {
         task.id: round(score_task(task, scoring.now, scoring.formula), 2) for task in tasks
     }
-    rank_metadata = {task.id: hierarchy_rank_metadata(task, scoring) for task in tasks}
-    dependencies = {
-        task.id: (
-            {
-                descendant.id
-                for descendant in descendant_tasks(task)
-                if descendant.id in task_ids
-                and descendant.finished_at is None
-                and descendant.abandoned_by_task_id is None
-            }
-            if task.finished_at is None
-            else set()
-        )
-        for task in tasks
-    }
+    rank_metadata = {task.id: rank_metadata_for(task, waiting[task.id], scoring) for task in tasks}
+    waiting_ids = {task_id: {source.id for source in waiting[task_id]} for task_id in waiting}
+    dependencies: dict[int, set[int]] = {task.id: set() for task in tasks}
+    for task_id, source_ids in waiting_ids.items():
+        for source_id in source_ids & dependencies.keys():
+            # A task blocked by its own parent waits both ways; neither can go first.
+            if task_id not in waiting_ids[source_id]:
+                dependencies[source_id].add(task_id)
 
     remaining = {task.id: task for task in tasks}
     ordered: list[Task] = []
@@ -338,7 +347,7 @@ def update_task(
     apply_task_relations(db, task, values.pop("tag_ids", None))
     for key, value in values.items():
         setattr(task, key, value)
-    if task.abandoned_by_task_id is not None:
+    if task.abandoned_branch_id is not None:
         deactivate_abandoned_branch(db, task, datetime.now(UTC))
     db.commit()
     db.refresh(task)

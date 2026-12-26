@@ -130,7 +130,7 @@
   }
 </script>
 
-<article class:blocked={task.current_block} class:finished={task.finished_at} class="task-card">
+<article class:blocked={task.current_block && !task.abandoned_by_task_id} class:abandoned={task.abandoned_by_task_id} class:finished={task.finished_at} class="task-card">
   <div class="card-heading">
     <button class="title-button card-title" on:click={() => dispatch('open', task.id)}>
       <span>{task.title}</span>
@@ -149,14 +149,20 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>
         </button>
       {/if}
-      <span class="score" title={$t('ui.nextTaskCard.calculatedScore')}>{$numeric(task.score, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}</span>
+      {#if task.abandoned_by_task_id}
+        <span class="abandoned-badge" title={task.abandoned_at ? formatDateTime(task.abandoned_at) : undefined}>{$t('ui.taskAbandonment.abandoned')}</span>
+      {:else}
+        <span class="score" title={$t('ui.nextTaskCard.calculatedScore')}>{$numeric(task.score, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}</span>
+      {/if}
     </div>
     <TaskHierarchy {task} on:open={(event) => dispatch('open', event.detail)} />
     <RankingBoost {task} on:open={(event) => dispatch('open', event.detail)} />
   </div>
 
   {#if task.description}
-    <div class:expanded={descriptionExpanded} class="task-description"><SavedMarkdown {task} disabled={readOnly || busy} on:changed={(event) => dispatch('changed', event.detail)} on:error={(event) => {descriptionExpanded = true; dispatch('error', event.detail);}} on:open={(event) => dispatch('open', event.detail)} /></div>
+    {#if descriptionExpanded || !task.abandoned_by_task_id}
+      <div class:expanded={descriptionExpanded} class="task-description"><SavedMarkdown {task} disabled={readOnly || busy} on:changed={(event) => dispatch('changed', event.detail)} on:error={(event) => {descriptionExpanded = true; dispatch('error', event.detail);}} on:open={(event) => dispatch('open', event.detail)} /></div>
+    {/if}
     <button type="button" class="description-toggle" aria-expanded={descriptionExpanded} on:click={() => (descriptionExpanded = !descriptionExpanded)}>
       {descriptionExpanded ? $t('ui.nextTaskCard.collapseDescription') : $t('ui.nextTaskCard.expandDescription')}
     </button>
@@ -173,7 +179,7 @@
     <div class="tag-row">{#each task.direct_tags as tag}<TagBadge {tag} />{/each}</div>
   {/if}
 
-  {#if task.active_blocks.length}<BlockSummary blocks={task.active_blocks} compact on:openTask={(event) => dispatch('open', event.detail)} />{/if}
+  {#if task.active_blocks.length && !task.abandoned_by_task_id}<BlockSummary blocks={task.active_blocks} compact on:openTask={(event) => dispatch('open', event.detail)} />{/if}
 
   {#if !readOnly || task.abandoned_by_task_id}
     <div class="task-actions">
