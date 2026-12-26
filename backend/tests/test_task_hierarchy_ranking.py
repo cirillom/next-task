@@ -131,3 +131,60 @@ def test_actionable_ranking_uses_parent_boost_without_changing_own_score(
     assert child_read["ranking_source_task_id"] == parent["id"]
     assert child_read["ranking_source_score"] == parent_read["score"]
     assert unrelated_read["ranking_score"] == unrelated_read["score"]
+
+
+def test_blocker_inherits_blocked_task_score_through_chains_and_subtasks(
+    logged_in_client: Callable[[str], TestClient],
+) -> None:
+    client = logged_in_client("owner@example.com")
+    urgent_parent = make_task(client, "Urgent parent", priority=6)
+    blocked = make_task(client, "Blocked", 2, parent_task_id=urgent_parent["id"])
+    middle = make_task(client, "Middle", priority=1)
+    first = make_task(client, "First", priority=1)
+    step = make_task(client, "Step of first", 1, parent_task_id=first["id"])
+    unrelated = make_task(client, "Unrelated", priority=4)
+    for task, blocker in ((blocked, middle), (middle, first)):
+        response = client.post(
+            f"/api/tasks/{task['id']}/block", json={"blocking_task_id": blocker["id"]}
+        )
+        assert response.status_code == 201, response.text
+
+    tasks = client.get("/api/tasks").json()
+    assert [task["id"] for task in tasks] == [
+        step["id"],
+        first["id"],
+        middle["id"],
+        blocked["id"],
+        urgent_parent["id"],
+        unrelated["id"],
+    ]
+    for task in tasks[:4]:
+        assert task["ranking_source_task_id"] == urgent_parent["id"]
+    actionable = client.get("/api/tasks", params={"blocked": False, "actionable": True}).json()
+    assert [task["id"] for task in actionable] == [step["id"], unrelated["id"]]
+
+    # An abandoned task no longer needs its blocker.
+    client.post(f"/api/tasks/{blocked['id']}/abandon")
+    ranked = {task["id"]: task for task in client.get("/api/tasks").json()}
+    assert ranked[middle["id"]]["ranking_source_task_id"] is None
+    client.post(f"/api/tasks/{blocked['id']}/restore")
+    client.post(f"/api/tasks/{middle['id']}/unblock")
+    ranked = {task["id"]: task for task in client.get("/api/tasks").json()}
+    assert ranked[first["id"]]["ranking_source_task_id"] is None
+    assert ranked[middle["id"]]["ranking_source_task_id"] == urgent_parent["id"]
+
+
+def test_ranking_handles_a_subtask_blocked_by_its_parent(
+    logged_in_client: Callable[[str], TestClient],
+) -> None:
+    client = logged_in_client("owner@example.com")
+    parent = make_task(client, "Parent", priority=6)
+    child = make_task(client, "Child", 5, parent_task_id=parent["id"])
+    unrelated = make_task(client, "Unrelated", priority=1)
+    client.post(f"/api/tasks/{child['id']}/block", json={"blocking_task_id": parent["id"]})
+    # Tasks that wait for each other must not sink below unrelated work.
+    assert [task["id"] for task in client.get("/api/tasks").json()] == [
+        parent["id"],
+        child["id"],
+        unrelated["id"],
+    ]

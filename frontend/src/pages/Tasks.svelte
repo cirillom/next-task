@@ -6,27 +6,20 @@
   import type { NextScope, Tag, Task } from '../lib/api/types';
   import TaskCard from '../lib/components/TaskCard.svelte';
   import TagScopeFilters from '../lib/components/TagScopeFilters.svelte';
-  import { emptyTagScope } from '../lib/tagScope';
+  import { cleanTagScope, emptyTagScope } from '../lib/tagScope';
+  import { cleanTasksView, type SortDirection, type SortField, type TasksView } from '../lib/tasksView';
   import AppButton from '../lib/components/AppButton.svelte';
   import TextField from '../lib/components/TextField.svelte';
   import ScoringWarning from '../lib/components/ScoringWarning.svelte';
 
-  type FinishedFilter = 'unfinished' | 'finished' | 'all';
-  type BlockedFilter = 'all' | 'blocked' | 'unblocked';
-  type SortField = 'score' | 'finished_at' | 'last_worked_at' | 'due_date' | 'created_at';
-  type SortDirection = 'asc' | 'desc';
-
+  export let userId: number;
   const dispatch = createEventDispatcher<{ openTask: number; createBlocker: { taskId: number; title: string } }>();
 
   let tasks: Task[] = [];
   let tags: Tag[] = [];
   let search = '';
-  let finishedFilter: FinishedFilter = 'unfinished';
-  let abandonmentFilter: 'exclude' | 'only' | 'include' = 'exclude';
-  let blockedFilter: BlockedFilter = 'all';
-  let tagScope: NextScope = emptyTagScope();
-  let sortField: SortField = 'score';
-  let sortDirection: SortDirection = 'desc';
+  const storageKey = `next-task-tasks-view:${userId}`;
+  let { status: statusFilter, blocked: blockedFilter, scope: tagScope, sortField, sortDirection } = savedView();
   let filtersOpen = false;
   let sortOpen = false;
   let error: Message = '';
@@ -34,9 +27,23 @@
   let searchTimer: number;
   let taskRequest = 0;
 
+  function savedView(): TasksView {
+    try {
+      return cleanTasksView(JSON.parse(localStorage.getItem(storageKey) || 'null') as Partial<TasksView> | null);
+    } catch {
+      return cleanTasksView(null); // Missing, invalid or blocked storage uses the defaults.
+    }
+  }
+
+  function saveView(view: TasksView) {
+    try { localStorage.setItem(storageKey, JSON.stringify(view)); }
+    catch { /* Filters remain usable when storage is blocked. */ }
+  }
+
+  $: saveView({ status: statusFilter, blocked: blockedFilter, scope: tagScope, sortField, sortDirection });
+
   $: activeFilterCount = [
-    finishedFilter !== 'unfinished',
-    abandonmentFilter !== 'exclude',
+    statusFilter !== 'unfinished',
     blockedFilter !== 'all',
     tagScope.include_tag_ids.length > 0,
     tagScope.exclude_tag_ids.length > 0
@@ -45,7 +52,7 @@
   function taskParams(finished: boolean) {
     return {
       finished,
-      abandoned: abandonmentFilter,
+      abandoned: statusFilter === 'abandoned' ? 'only' as const : statusFilter === 'all' ? 'include' as const : 'exclude' as const,
       search,
       include_tag_id: tagScope.include_tag_ids,
       exclude_tag_id: tagScope.exclude_tag_ids,
@@ -60,7 +67,7 @@
   }
 
   async function loadTasks(): Promise<Task[]> {
-    if (finishedFilter === 'all') {
+    if (statusFilter === 'all') {
       const [unfinished, finished] = await Promise.all([
         api.tasks(taskParams(false)),
         api.tasks(taskParams(true))
@@ -68,8 +75,7 @@
       return [...unfinished, ...finished];
     }
 
-    const finished = finishedFilter === 'finished';
-    return api.tasks(taskParams(finished));
+    return api.tasks(taskParams(statusFilter === 'finished'));
   }
 
   function timestampValue(value: string | null): number | null {
@@ -118,16 +124,26 @@
   function scoreOrdered(source: Task[], direction: SortDirection): Task[] {
     const ids = new Set(source.map((task) => task.id));
     const byId = new Map(source.map((task) => [task.id, task]));
-    const descendantsByTask = new Map<number, Set<number>>();
+    // Subtasks and blockers come before the tasks that wait for them.
+    const prerequisites = new Map<number, Set<number>>();
 
-    for (const task of source) descendantsByTask.set(task.id, new Set());
+    for (const task of source) prerequisites.set(task.id, new Set());
     for (const task of source) {
-      let parentId = task.parent_task_id;
-      const visited = new Set<number>();
-      while (parentId !== null && ids.has(parentId) && !visited.has(parentId)) {
-        visited.add(parentId);
-        if (!task.finished_at && !task.abandoned_by_task_id) descendantsByTask.get(parentId)?.add(task.id);
-        parentId = byId.get(parentId)?.parent_task_id ?? null;
+      if (task.finished_at || task.abandoned_by_task_id) continue;
+      const visited = new Set([task.id]);
+      const pending = [task];
+      while (pending.length) {
+        const current = pending.pop()!;
+        const waiting = current.blocks_tasks
+          .filter((blocked) => !blocked.finished_at && !blocked.abandoned_by_task_id)
+          .map((blocked) => blocked.id);
+        if (current.parent_task_id !== null) waiting.push(current.parent_task_id);
+        for (const id of waiting) {
+          if (!ids.has(id) || visited.has(id)) continue;
+          visited.add(id);
+          prerequisites.get(id)!.add(task.id);
+          pending.push(byId.get(id)!);
+        }
       }
     }
 
@@ -137,8 +153,8 @@
       const remainingIds = new Set(remaining.keys());
       const available = [...remaining.values()].filter((task) => {
         if (task.finished_at || task.abandoned_by_task_id) return true;
-        const descendants = descendantsByTask.get(task.id);
-        return !descendants || ![...descendants].some((id) => remainingIds.has(id));
+        // A task blocked by its own parent waits both ways; neither can go first.
+        return ![...prerequisites.get(task.id)!].some((id) => remainingIds.has(id) && !prerequisites.get(id)!.has(task.id));
       });
       const candidates = available.length ? available : [...remaining.values()];
       candidates.sort((a, b) => compareValues(a, b, 'score', direction));
@@ -165,11 +181,9 @@
     loading = true;
     error = '';
     try {
-      const [loadedTags, loadedTasks] = await Promise.all([
-        api.tags(),
-        loadTasks()
-      ]);
-      tags = loadedTags;
+      tags = await api.tags();
+      tagScope = cleanTagScope(tagScope, new Set(tags.map((tag) => tag.id)));
+      const loadedTasks = await loadTasks();
       if (request === taskRequest) tasks = loadedTasks;
     } catch (reason) {
       if (request === taskRequest) error = errorMessage(reason, 'ui.next.couldNotLoadTasks');
@@ -212,8 +226,7 @@
   }
 
   function clearFilters() {
-    finishedFilter = 'unfinished';
-    abandonmentFilter = 'exclude';
+    statusFilter = 'unfinished';
     blockedFilter = 'all';
     tagScope = emptyTagScope();
     void refreshTasks();
@@ -266,19 +279,12 @@
 
         <div class="filter-grid">
           <label>
-            {$t('ui.tasks.abandonment')}
-            <select bind:value={abandonmentFilter} on:change={refreshTasks}>
-              <option value="exclude">{$t('ui.tasks.notAbandoned')}</option>
-              <option value="only">{$t('ui.taskAbandonment.abandoned')}</option>
-              <option value="include">{$t('ui.tagScopeFilters.all')}</option>
-            </select>
-          </label>
-          <label>
-            {$t('ui.tasks.completion')}
-            <select bind:value={finishedFilter} on:change={refreshTasks}>
+            {$t('ui.tasks.status')}
+            <select bind:value={statusFilter} on:change={refreshTasks}>
               <option value="all">{$t('ui.tagScopeFilters.all')}</option>
               <option value="unfinished">{$t('ui.tasks.unfinished')}</option>
-              <option value="finished">{$t('ui.taskForm.finished')}</option>
+              <option value="finished">{$t('ui.tasks.finished')}</option>
+              <option value="abandoned">{$t('ui.tasks.abandoned')}</option>
             </select>
           </label>
 

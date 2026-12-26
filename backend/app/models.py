@@ -186,6 +186,11 @@ class Task(Base):
 
     @property
     def abandoned_by_task_id(self) -> int | None:
+        # Finished work stays finished when a parent is abandoned later.
+        return None if self.finished_at is not None else self.abandoned_branch_id
+
+    @property
+    def abandoned_branch_id(self) -> int | None:
         current: Task | None = self
         while current is not None:
             if current.abandoned_at is not None:

@@ -12,7 +12,7 @@
   <button
     type="button"
     class="ranking-boost"
-    title={$t('ui.rankingBoost.openAncestorThisTaskIsRankedWithThat', { value1: task.ranking_source_task_id, value2: $numeric(task.ranking_source_score, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) })}
+    title={$t('ui.rankingBoost.openTaskThisOneMustPrecede', { value1: task.ranking_source_task_id, value2: $numeric(task.ranking_source_score, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) })}
     on:click={() => dispatch('open', task.ranking_source_task_id!)}
   >{$t('ui.rankingBoost.from', { value1: task.ranking_source_task_id, value2: $numeric(task.ranking_source_score, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) })}</button>
 {/if}

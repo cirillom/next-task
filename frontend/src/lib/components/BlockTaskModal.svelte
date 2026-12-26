@@ -86,7 +86,14 @@
     confirmClose(!!reason.trim() || !!blocker || autoUnblockChoiceSelected, () => dispatch('close'), busy);
   }
 
+  function nextFullHour(): string {
+    const target = new Date();
+    target.setHours(target.getHours() + 1, 0, 0, 0);
+    return localDateTime(target);
+  }
+
   async function chooseAutoUnblock(choice: AutoUnblockChoice) {
+    const previousChoice = autoUnblockChoice;
     autoUnblockChoice = choice;
     autoUnblockChoiceSelected = true;
     minimumAutoUnblock = localDateTime();
@@ -95,7 +102,7 @@
     if (choice === 'three-days') autoUnblockAt = offsetLocalDateTime(3);
     if (choice === 'week') autoUnblockAt = offsetLocalDateTime(7);
     if (choice === 'custom') {
-      if (!autoUnblockAt) autoUnblockAt = offsetLocalDateTime(1);
+      if (previousChoice !== 'custom') autoUnblockAt = nextFullHour();
       await tick();
       autoUnblockInput?.focus();
     }

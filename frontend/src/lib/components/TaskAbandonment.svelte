@@ -3,7 +3,6 @@
   import { createEventDispatcher } from 'svelte';
   import type { Task } from '../api/types';
   import TaskAction from './TaskAction.svelte';
-  import { formatDateTime } from '../format';
 
   export let task: Task;
   export let disabled = false;
@@ -14,9 +13,8 @@
 
 {#if task.abandoned_by_task_id || (!readOnly && !task.finished_at && task.priority > 0)}
   <div class="abandonment">
-    {#if task.abandoned_at}
-      <span title={formatDateTime(task.abandoned_at)}>{$t('ui.taskAbandonment.abandoned')}</span>
-      {#if !readOnly}<TaskAction icon="restore" label={$t('ui.taskAbandonment.restoreTask')} className="abandon-action" {disabled} {compact} on:click={() => dispatch('restore')} />{/if}
+    {#if task.abandoned_by_task_id === task.id}
+      {#if !readOnly}<TaskAction icon="reopen" label={$t('ui.taskCard.reopen')} className="finish-action" title={$t('ui.taskCard.reopenTask')} ariaLabel={$t('ui.taskCard.reopenTask')} {disabled} {compact} on:click={() => dispatch('restore')} />{/if}
     {:else if task.abandoned_by_task_id}
       <span>{$t('ui.taskAbandonment.inactiveBecauseAParentTaskIsAbandoned')}</span>
       <button type="button" class="parent-link" on:click={() => dispatch('open', task.abandoned_by_task_id!)}>{$t('ui.taskAbandonment.openParent', { value1: task.abandoned_by_task_id })}</button>

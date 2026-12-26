@@ -491,7 +491,7 @@ try {
           await evaluate(`{const select=document.querySelector('.sort-popover select');select.value='due_date';select.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('.direction-options button').click();}`);
           await wait(`document.querySelector('.task-card .title-button .task-id')?.textContent.trim() === '#${boostedTask.id}'`);
         } else {
-          await evaluate(`{const select=document.querySelector('.filter-grid select');select.value='only';select.dispatchEvent(new Event('change',{bubbles:true}));}`);
+          await evaluate(`{const select=document.querySelector('.filter-grid select');select.value='abandoned';select.dispatchEvent(new Event('change',{bubbles:true}));}`);
           await wait(`document.querySelectorAll('.task-card').length === 0 && document.querySelector('.clear-button') !== null`);
           await evaluate(`document.querySelector('.clear-button').click()`);
           await wait(`document.querySelector('.task-card') !== null`);
@@ -514,6 +514,39 @@ try {
   await wait(`document.querySelector('.language-selector select') !== null`);
   await changeLanguage('en');
   await wait(`document.documentElement.lang === 'en'`);
+  // Tasks filters survive a reload, and an abandoned task offers only Reopen.
+  const abandonedId = await evaluate(`(async()=>{const task=await fetch('/api/tasks',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:'Abandoned in browser'})}).then(r=>r.json());await fetch('/api/tasks/'+task.id+'/abandon',{method:'POST'});return task.id;})()`);
+  await navigate('/tasks');
+  await wait(`document.querySelector('.task-card') !== null`);
+  await evaluate(`document.querySelector('.tasks-toolbar .toolbar-icon').click()`);
+  await wait(`document.querySelector('.filter-grid select') !== null`);
+  await evaluate(`{const select=document.querySelector('.filter-grid select');select.value='abandoned';select.dispatchEvent(new Event('change',{bubbles:true}));}`);
+  await wait(`document.querySelectorAll('.task-card').length === 1`);
+  await evaluate(`window.beforeReload = true`);
+  await send('Page.reload', {}, sessionId);
+  await wait(`!window.beforeReload && document.querySelectorAll('.task-card').length === 1`);
+  assert.equal(await evaluate(`document.querySelector('.filter-count').textContent`), '1');
+  assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('.task-card .task-action')).map(button=>button.textContent.trim())`), ['Reopen']);
+  assert.equal(await evaluate(`document.querySelector('.task-card.abandoned:not(.finished) .abandoned-badge')?.textContent`), 'Abandoned');
+  await evaluate(`document.querySelector('.task-card .task-action.reopen').click()`);
+  await wait(`document.querySelectorAll('.task-card').length === 0`);
+  assert.equal(await evaluate(`fetch('/api/tasks/${abandonedId}').then(r=>r.json()).then(t=>t.abandoned_at)`), null);
+  await evaluate(`document.querySelector('.tasks-toolbar .toolbar-icon').click()`);
+  await wait(`document.querySelector('.clear-button') !== null`);
+  await evaluate(`document.querySelector('.clear-button').click()`);
+  await wait(`document.querySelector('.task-card') !== null`);
+  await evaluate(`document.querySelector('.popover-backdrop').click()`);
+  // Pick date starts at the next full hour, even after choosing Tomorrow.
+  await evaluate(`document.querySelector('.task-card .block-action').click()`);
+  await wait(`document.querySelector('.preset-row') !== null`);
+  await evaluate(`document.querySelector('.preset-row button:nth-child(1)').click()`);
+  await evaluate(`document.querySelector('.preset-row button:nth-child(4)').click()`);
+  await wait(`document.querySelector('.auto-unblock-field .picker-source')?.value.endsWith(':00')`);
+  const hoursAhead = await evaluate(`(new Date(document.querySelector('.auto-unblock-field .picker-source').value)-Date.now())/3600000`);
+  assert.ok(hoursAhead > -.05 && hoursAhead <= 1, `Pick date default is ${hoursAhead}h ahead`);
+  await evaluate(`fetch('/api/tasks/${abandonedId}',{method:'DELETE'}).then(()=>true)`);
+  await press('Escape');
+  await wait(`document.querySelector('.block-modal') === null`);
   await navigate('/tags');
   await wait(`document.querySelector('.tag-tree .tag-select') !== null`);
   await evaluate(`document.querySelector('.tag-tree .tag-select').click()`);

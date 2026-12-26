@@ -319,7 +319,7 @@
       {#if error}<p class="error">{$text(error)}</p>{/if}
         {#key `${view}-${refreshKey}`}
           {#if view === 'next'}<Next userId={user.id} on:openTask={(event) => openTask(event.detail)} on:createBlocker={(event) => createBlocker(event.detail)} on:startFocus={(event) => startFocus(event.detail)} />
-          {:else if view === 'tasks'}<Tasks on:openTask={(event) => openTask(event.detail)} on:createBlocker={(event) => createBlocker(event.detail)} />
+          {:else if view === 'tasks'}<Tasks userId={user.id} on:openTask={(event) => openTask(event.detail)} on:createBlocker={(event) => createBlocker(event.detail)} />
           {:else if view === 'drafts'}<Drafts on:openTask={(event) => openTask(event.detail)} />
           {:else if view === 'tags'}<Tags bind:this={tagsPage} {targetTagId} />
           {:else}<Settings {user} on:shortcuts={() => (shortcutHelpOpen = true)} />{/if}

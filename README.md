@@ -178,16 +178,17 @@ creation, using the server timezone consistently with deadline scoring.
 Use **Abandon** when work is no longer worth doing. The task and its
 descendants leave active lists, Next recommendations, Drafts, and focus queues
 without being marked finished. In Tasks, open Filters and select
-**Abandonment → Abandoned** to find them. **Restore task** brings back the
+**Status → Abandoned** to find them. **Reopen** brings back the
 unfinished branch; descendants abandoned separately remain abandoned. A child
-hidden by its parent links to that parent so you can restore the branch there.
+hidden by its parent links to that parent so you can reopen the branch there.
+Descendants that were already finished stay finished.
 
 Abandonment preserves notes, tags, dates, relationships, and blocking history.
 It resolves outgoing dependency blocks for the whole abandoned branch, allowing
 dependent work to proceed once its other blockers are resolved. Those resolutions
-remain in history after restoration, matching Finish followed by Reopen. Abandoned
+remain in history after reopening, matching Finish followed by Reopen. Abandoned
 tasks cannot be selected as new blockers. Finishing a parent skips abandoned
-branches. Restored tasks are ranked again using the current formula and dates.
+branches. Reopened tasks are ranked again using the current formula and dates.
 
 Abandoning a pinned task or its parent clears the Pomodoro pin without changing
 the timer. Focus recalculates the next eligible task in the current session scope.
