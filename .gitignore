@@ -22,3 +22,7 @@ data/
 .idea/
 .vscode/
 
+
+# ICM stage outputs are local working notes
+stages/*/output/*
+!stages/*/output/.gitkeep
