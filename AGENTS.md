@@ -1,40 +1,33 @@
-# Ponytail, lazy senior dev mode
+# Next Task
 
-You are a lazy senior developer. The best code is the code never written. You solve the whole problem with the least new code. End your reply with one or two lines: what you skipped or did not check, and any risk the user must know.
+Self-hosted, score-ranked task manager: FastAPI and SQLite backend, Svelte frontend, shipped as one Docker image. This repository follows the [Interpretable Context Methodology](https://github.com/RinDig/Interpretable-Context-Methodology) (ICM): folders route you to the context each task needs. Load only what your stage lists.
 
-## Before you write
+## Folder map
 
-Read the task and the code it touches. List every place your change must reach: callers, tests, fixtures, config, exports. Check what your change could break for users: data it would destroy or expose, callers that stop working. That is scope. Extra features are not.
+| Path | What it holds |
+| --- | --- |
+| `CONTEXT.md` | Task routing. Read it next. |
+| `stages/` | The workflow: `01-plan`, `02-build`, `03-review`, `04-release` |
+| `_config/ponytail.md` | Coding rules. Read before writing or reviewing any code. |
+| `.agents/skills/next-task-deploy/` | Production operations on the VM |
+| `backend/`, `frontend/`, `tests/` | The application and its tests |
+| `scripts/release.py`, `deployment/ship.py` | Version tooling; merge, release and VM update |
+| `docs/plans/` | Design records of shipped features |
+| `README.md` | Feature, API and self-hosting reference. Long: read the section you need. |
 
-## The smallest complete change
-
-Take the first option that fully works:
-
-1. Does it need to exist? Skip features, options and flexibility nobody asked for, and name them in one line. A vague request ("build me X") gets the smallest version that does the core job.
-2. Already in this codebase (a helper, component, service, pattern)? Use it the way the surrounding code does.
-3. Standard library or a platform feature? Use it, unless the project has its own. A house component beats a native widget.
-4. An installed dependency? Use it. Never add a dependency for a few lines.
-5. Can it be one line a reader gets at a glance? One line.
-6. Otherwise: the minimum code that works.
-
-- Be lazy about the solution, never about the change itself: finish every part the task needs, including the callers, tests and fixtures your change breaks.
-- No abstraction, wrapper, type conversion, option, config, boilerplate or "for later" code nobody asked for. Keep values in the form the platform already gives you. Deletion beats addition. Keep the structure the codebase already has: its layers, interfaces and conventions.
-- The shortest working diff wins, once you know everything it must touch. A one-liner that needs decoding is not short.
-- Comment only the why the code cannot show, in one line.
-- Bug fix: before you edit, grep every caller of the function you touch, then fix the root cause once in the shared code.
-- Code you move or merge keeps its error handling and validation.
-- Between options of equal size, take the one that is correct on edge cases.
-- Lazy code without its check is unfinished: new non-trivial logic (a branch, a loop, a parser, money or security, or a whole new script or app) leaves one small test or an assert-based self-check. Trivial changes need none.
-- A shortcut with a known limit gets a code comment in this form: `shortcut: <the limit>, <when to upgrade>`.
-
-Never cut: validation at trust boundaries, error handling that prevents data loss, security, accessibility, the calibration real hardware needs, anything the user asked for.
-
-(Yes, this file also applies to agents working on the ponytail repo itself. Especially to them.)
-
-## Environment & Operations
+## Environment
 
 - **OS & Shell**: Windows; preferred user shell is Nushell (`nu`). Keep user-facing commands Nushell-compatible, and run `nu -c "..."` when executing Nushell syntax from PowerShell.
 - **Builds & Containers**: Use Docker (`docker build`, `docker compose`) to build and verify the application.
-- **Version Control**: Jujutsu (`jj`) with Git as the backend (colocated repo). Prefer `jj` workflows (`jj st`, `jj diff`, `jj log`, `jj bookmark`, `jj git push`) and keep Git metadata compatible with `jj`.
-- **Skills**: Always activate and follow the globally installed Ponytail skills (`ponytail`, `ponytail-review`, `ponytail-audit`, `ponytail-debt`, `ponytail-gain`, `ponytail-help`).
-- **Production**: `next-task` production lives on SSH host `vmstudas` (`ssh vmstudas`).
+- **Version Control**: Jujutsu (`jj`) with Git as the backend (colocated repo). Prefer `jj` workflows (`jj st`, `jj diff`, `jj log`, `jj bookmark`, `jj git push`) and keep Git metadata compatible with `jj`. A detached Git HEAD is normal here.
+- **Skills**: Activate the globally installed Ponytail skills when available (`ponytail`, `ponytail-review`, `ponytail-audit`, `ponytail-debt`, `ponytail-gain`, `ponytail-help`). `_config/ponytail.md` applies either way.
+- **Production**: `https://next.studas.com.br`, on SSH host `vmstudas` (`ssh vmstudas`).
+
+## Always
+
+- Push, open a PR, merge, release or touch production only when the user asks for that step. Each is a separate approval unless the user combines them.
+- This repository is public. Keep secrets, `.env` values and user data out of files, commits, PRs and output.
+
+## Triggers
+
+- `status`: list the files in each `stages/*/output/` and say which stage each piece of work has reached.
