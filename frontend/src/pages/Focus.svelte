@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { dialog, dismissible, editorKeys } from '../lib/keyboard';
   import { t, text, rich, localized, message, errorMessage, type Message } from '../lib/i18n';
   import { createEventDispatcher, onDestroy, onMount } from 'svelte';
   import { api, ApiError } from '../lib/api/client';
@@ -12,12 +11,14 @@
     Tag,
     Task
   } from '../lib/api/types';
-  import TagBadge from '../lib/components/TagBadge.svelte';
-  import TagScopeFilters from '../lib/components/TagScopeFilters.svelte';
+  import FocusBreakPrompt from '../lib/components/FocusBreakPrompt.svelte';
+  import FocusNotes from '../lib/components/FocusNotes.svelte';
+  import FocusQueue from '../lib/components/FocusQueue.svelte';
+  import FocusScope from '../lib/components/FocusScope.svelte';
   import TaskCard from '../lib/components/TaskCard.svelte';
-  import TaskQueue from '../lib/components/TaskQueue.svelte';
   import ScoringWarning from '../lib/components/ScoringWarning.svelte';
   import { cleanTagScope, emptyTagScope, sameTagScope } from '../lib/tagScope';
+  import { closeAudio, ensureAudioContext, playAlarmSound, playNotificationSound } from '../lib/focusSounds';
   import { focusDescriptionSaves } from '../lib/focusDescriptionSaves';
 
   type BlockedFilter = '' | 'false' | 'true';
@@ -37,7 +38,6 @@
   let currentTask: Task | null = null;
   let sessionTasks: Task[] = [];
   let taskListBlocked: BlockedFilter = '';
-  let queueOpen = false;
   let phase: PomodoroPhase = 'focus';
   let running = false;
   let ringing = false;
@@ -51,7 +51,6 @@
   let listLoading = false;
   let unblockingTaskId: number | null = null;
   let breakPrompt: TaskResolution | null = null;
-  let audioContext: AudioContext | null = null;
   let error: Message = '';
   let timer: number;
   let pollTimer: number;
@@ -71,7 +70,6 @@
   let listRequest = 0;
 
   $: activeScope = session?.scope ?? sessionScope;
-  $: tagById = new Map(tags.map((tag) => [tag.id, tag]));
 
   let descriptionDraft = '';
   let descriptionSaveState: DescriptionSaveState = 'idle';
@@ -112,57 +110,6 @@
   function nextBreakLabel(): string {
     if (!settings) return $t('ui.focus.startBreak');
     return shortBreaksTaken >= settings.short_breaks_before_long ? $t('ui.focus.startLongBreak') : $t('ui.focus.startShortBreak');
-  }
-
-  function ensureAudioContext(): AudioContext | null {
-    if (typeof AudioContext === 'undefined') return null;
-    if (!audioContext) audioContext = new AudioContext();
-    if (audioContext.state === 'suspended') void audioContext.resume();
-    return audioContext;
-  }
-
-  function playNotificationSound(completedPhase: PomodoroPhase) {
-    const context = ensureAudioContext();
-    if (!context) return;
-
-    const frequencies = completedPhase === 'focus' ? [660, 880] : [880, 660];
-    const now = context.currentTime;
-    frequencies.forEach((frequency, index) => {
-      const oscillator = context.createOscillator();
-      const gain = context.createGain();
-      const start = now + index * .17;
-      oscillator.type = 'sine';
-      oscillator.frequency.setValueAtTime(frequency, start);
-      gain.gain.setValueAtTime(.0001, start);
-      gain.gain.exponentialRampToValueAtTime(.16, start + .015);
-      gain.gain.exponentialRampToValueAtTime(.0001, start + .15);
-      oscillator.connect(gain);
-      gain.connect(context.destination);
-      oscillator.start(start);
-      oscillator.stop(start + .16);
-    });
-  }
-
-  function playAlarmSound(completedPhase: PomodoroPhase) {
-    const context = ensureAudioContext();
-    if (!context) return;
-
-    const base = completedPhase === 'focus' ? 740 : 620;
-    const now = context.currentTime;
-    [0, .16, .32].forEach((offset, index) => {
-      const oscillator = context.createOscillator();
-      const gain = context.createGain();
-      const start = now + offset;
-      oscillator.type = index % 2 === 0 ? 'square' : 'sine';
-      oscillator.frequency.setValueAtTime(base + (index % 2) * 180, start);
-      gain.gain.setValueAtTime(.0001, start);
-      gain.gain.exponentialRampToValueAtTime(.2, start + .015);
-      gain.gain.exponentialRampToValueAtTime(.0001, start + .13);
-      oscillator.connect(gain);
-      gain.connect(context.destination);
-      oscillator.start(start);
-      oscillator.stop(start + .14);
-    });
   }
 
   async function applySession(next: PomodoroSession, announceCompletion = true) {
@@ -557,10 +504,6 @@
     }
   }
 
-  function keepFocusingAfterTask() {
-    breakPrompt = null;
-  }
-
   async function handleTaskChanged(updated: Task) {
     if (!currentTask || updated.id !== currentTask.id || !settings) return;
 
@@ -658,7 +601,7 @@
       window.clearInterval(timer);
       window.clearInterval(pollTimer);
       document.title = baseDocumentTitle;
-      if (audioContext) void audioContext.close();
+      closeAudio();
       unsubscribeDescriptions();
     };
   });
@@ -710,42 +653,18 @@
       </div>
     {/if}
 
-    <section class="session-scope" aria-label={$t('ui.focus.sessionScope')}>
-      <div class="session-scope-heading">
-        <strong>{$t('ui.focus.sessionScope')}</strong>
-        <button type="button" disabled={!session || scopeSaving} on:click={openScopeEditor}>{$t('ui.focus.editScope')}</button>
-      </div>
-      <div class="scope-selection">
-        <span>{$t('ui.focus.include')}</span>
-        {#if activeScope.include_tag_ids.length}
-          {#each activeScope.include_tag_ids as tagId (tagId)}
-            {@const tag = tagById.get(tagId)}
-            {#if tag}<TagBadge {tag}>{tag.display_name}</TagBadge>{:else}<small class="missing-tag">{$t('ui.focus.deletedTag', { value1: tagId })}</small>{/if}
-          {/each}
-        {:else}<span class="scope-empty">{$t('ui.focus.allTags')}</span>{/if}
-      </div>
-      <div class="scope-selection">
-        <span>{$t('ui.focus.exclude')}</span>
-        {#if activeScope.exclude_tag_ids.length}
-          {#each activeScope.exclude_tag_ids as tagId (tagId)}
-            {@const tag = tagById.get(tagId)}
-            {#if tag}<TagBadge {tag}>{tag.display_name}</TagBadge>{:else}<small class="missing-tag">{$t('ui.focus.deletedTag', { value1: tagId })}</small>{/if}
-          {/each}
-        {:else}<span class="scope-empty">{$t('ui.focus.noneExcluded')}</span>{/if}
-      </div>
-      <p class="scope-match">{$t('ui.focus.matchIncludedTags')} <strong>{activeScope.tag_match === 'all' ? $t('ui.tagScopeFilters.all') : $t('ui.tagScopeFilters.any')}</strong></p>
-
-      {#if editingScope}
-        <div use:dismissible={closeScopeEditor} class="scope-editor">
-          <TagScopeFilters {tags} scope={scopeDraft} matchName="session-tag-match" disabled={scopeSaving || scopeConflict} on:change={(event) => (scopeDraft = event.detail)} />
-          {#if scopeConflict}<p class="error" role="alert">{$t('ui.focus.thisScopeChangedOnAnotherDeviceCloseAnd')}</p>{/if}
-          <div class="scope-editor-actions">
-            <AppButton disabled={scopeSaving} on:click={closeScopeEditor}>{$t('ui.blockTaskModal.cancel')}</AppButton>
-            <AppButton variant="primary" disabled={scopeSaving || scopeConflict} on:click={saveScope}>{scopeSaving ? $t('ui.geminiSettings.saving') : $t('ui.focus.saveScope')}</AppButton>
-          </div>
-        </div>
-      {/if}
-    </section>
+    <FocusScope
+      {tags}
+      scope={activeScope}
+      bind:draft={scopeDraft}
+      editing={editingScope}
+      disabled={!session}
+      saving={scopeSaving}
+      conflict={scopeConflict}
+      on:edit={openScopeEditor}
+      on:close={closeScopeEditor}
+      on:save={saveScope}
+    />
 
     {#if pinnedOutsideScope && currentTask}
       <p class="scope-warning" role="status">
@@ -782,34 +701,16 @@
             on:error={(event) => (error = event.detail)}
           />
 
-          <section use:editorKeys={flushDescriptionSave} class="focus-description-editor" aria-label={$t('ui.focus.taskWorkingNotes')}>
-            <div class="description-heading">
-              <strong>{$t('ui.focus.workingNotes')}</strong>
-              {#if descriptionSaveState !== 'idle'}
-                <span class:error-state={descriptionSaveState === 'error'} class="save-state" aria-live="polite">
-                  {descriptionSaveState === 'saving' ? $t('ui.geminiSettings.saving') : descriptionSaveState === 'saved' ? $t('ui.focus.saved') : $t('ui.focus.saveFailed')}
-                </span>
-              {/if}
-            </div>
-            {#if descriptionSaveState === 'error'}
-              {#if descriptionSaveError instanceof ApiError && descriptionSaveError.status === 409}
-                <p class="error" role="alert">{$t('api.descriptionChanged')}</p>
-                <AppButton on:click={() => void resolveDescription(false)}>{$t('ui.focus.reloadNotes')}</AppButton>
-                <AppButton on:click={() => void resolveDescription(true)}>{$t('ui.focus.saveMyNotes')}</AppButton>
-              {:else}
-                <p class="error" role="alert">{$text(errorMessage(descriptionSaveError, 'ui.focus.couldNotSaveDescription'))}</p>
-                <AppButton on:click={flushDescriptionSave}>{$t('ui.focus.retrySave')}</AppButton>
-              {/if}
-            {/if}
-            <svelte:component this={MarkdownEditor}
-              bind:value={descriptionDraft}
-              documentId={currentTask.id}
-
-              label=""
-              placeholder={$t('ui.focus.takeNotesUpdateChecklistsPasteLinksOrWrite')}
-              on:input={(event) => scheduleDescriptionSave(event.detail)}
-            />
-          </section>
+          <FocusNotes
+            taskId={currentTask.id}
+            bind:value={descriptionDraft}
+            saveState={descriptionSaveState}
+            saveError={descriptionSaveError}
+            editor={MarkdownEditor}
+            on:edit={(event) => scheduleDescriptionSave(event.detail)}
+            on:flush={flushDescriptionSave}
+            on:resolve={(event) => void resolveDescription(event.detail)}
+          />
 
           <p class="session-rule">
             {$t('ui.focus.thisTaskStaysPinnedAcrossFocusAndBreak')}
@@ -842,61 +743,27 @@
     {/if}
 
     {#if !loading}
-      <div class="choose-task-row">
-        <button type="button" class="choose-task-toggle" aria-expanded={queueOpen} on:click={() => (queueOpen = !queueOpen)}>
-          <span>{queueOpen ? $t('ui.focus.hideTaskQueue') : $t('ui.focus.chooseAnotherTask')}</span>
-          <span class="queue-count">{sessionTasks.length}</span>
-          <span aria-hidden="true">{queueOpen ? '▴' : '▾'}</span>
-        </button>
-      </div>
-
-      {#if queueOpen}
-        <section class="session-tasks" aria-label={$t('ui.focus.tasksInThisPomodoroSessionScope')}>
-          <div class="session-tasks__heading">
-            <h2>{$t('ui.focus.queue')}</h2>
-            <label class="blocked-filter">
-              <span>{$t('ui.focus.blocked')}</span>
-              <select bind:value={taskListBlocked} on:change={loadSessionTasks}>
-                <option value="">{$t('ui.focus.either')}</option>
-                <option value="false">{$t('ui.focus.notBlocked')}</option>
-                <option value="true">{$t('ui.focus.blocked')}</option>
-              </select>
-            </label>
-          </div>
-
-          {#if listLoading}
-            <p class="task-list-empty">{$t('ui.focus.loadingTasks')}</p>
-          {:else if sessionTasks.length === 0}
-            <p class="task-list-empty">{$t('ui.focus.noMatchingUnfinishedTasks')}</p>
-          {:else}
-            <TaskQueue
-              tasks={sessionTasks}
-              currentTaskId={currentTask?.id ?? null}
-              allowFocus={true}
-              allowUnblock={true}
-              busyTaskId={unblockingTaskId}
-              on:open={(event) => dispatch('openTask', event.detail)}
-              on:focus={(event) => focusTask(event.detail)}
-              on:unblock={(event) => unblockListedTask(event.detail)}
-            />
-          {/if}
-        </section>
-      {/if}
+      <FocusQueue
+        tasks={sessionTasks}
+        currentTaskId={currentTask?.id ?? null}
+        loading={listLoading}
+        busyTaskId={unblockingTaskId}
+        bind:blocked={taskListBlocked}
+        on:filter={loadSessionTasks}
+        on:open={(event) => dispatch('openTask', event.detail)}
+        on:focus={(event) => focusTask(event.detail)}
+        on:unblock={(event) => unblockListedTask(event.detail)}
+      />
     {/if}
   </main>
 
   {#if breakPrompt}
-    <div class="break-prompt-backdrop" role="presentation">
-      <section use:dialog={{close: () => { breakPrompt = null; }}} class="break-prompt" role="dialog" aria-modal="true" aria-labelledby="break-prompt-title" aria-describedby="break-prompt-description">
-        <p class="eyebrow">{breakPrompt === 'finished' ? $t('ui.focus.taskCompleted') : $t('ui.focus.taskBlocked')}</p>
-        <h2 id="break-prompt-title">{$t('ui.focus.startABreak')}</h2>
-        <p id="break-prompt-description">{$t('ui.focus.takeABreakNowOrKeepTheCurrent')}</p>
-        <div class="break-prompt-actions">
-          <AppButton on:click={keepFocusingAfterTask}>{$t('ui.focus.keepFocusing')}</AppButton>
-          <AppButton variant="primary" on:click={startBreakAfterTask}>{$localized(nextBreakLabel())}</AppButton>
-        </div>
-      </section>
-    </div>
+    <FocusBreakPrompt
+      resolution={breakPrompt}
+      breakLabel={nextBreakLabel()}
+      on:keep={() => (breakPrompt = null)}
+      on:start={startBreakAfterTask}
+    />
   {/if}
 </div>
 
@@ -982,28 +849,8 @@
   .cycle-dots span.done { background: #a65038; }
   .cycle-dots .long-dot { width: .7rem; border-radius: .2rem; background: #9daf9f; }
 
-  .session-scope {
-    display: grid;
-    width: min(100%, 38rem);
-    gap: .6rem;
-    margin: 0 auto 2rem;
-    border: 1px solid rgba(100, 95, 80, .14);
-    border-radius: .8rem;
-    background: rgba(255, 255, 255, .7);
-    padding: .8rem;
-    text-align: left;
-  }
-  .session-scope-heading { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
-  .session-scope-heading strong { color: var(--forest-2); font-size: .82rem; }
-  .session-scope-heading button, .scope-warning button { border: 0; background: transparent; color: var(--forest-2); padding: .2rem; font-size: .78rem; font-weight: 750; text-decoration: underline; }
-  .session-scope-heading button:disabled, .scope-warning button:disabled { opacity: .5; cursor: wait; }
-  .scope-selection { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
-  .scope-selection > span:first-child { min-width: 3.8rem; color: var(--muted); font-size: .72rem; font-weight: 750; }
-  .scope-empty, .missing-tag { color: var(--muted); font-size: .76rem; }
-  .scope-match { margin: 0; color: var(--muted); font-size: .74rem; }
-  .scope-match strong { color: var(--ink); }
-  .scope-editor { display: grid; gap: .8rem; border-top: 1px solid var(--line); padding-top: .75rem; }
-  .scope-editor-actions { display: flex; justify-content: flex-end; gap: .5rem; }
+  .scope-warning button { border: 0; background: transparent; color: var(--forest-2); padding: .2rem; font-size: .78rem; font-weight: 750; text-decoration: underline; }
+  .scope-warning button:disabled { opacity: .5; cursor: wait; }
   .scope-warning { width: min(100%, 38rem); margin: -1rem auto 1.5rem; border: 1px solid #deb98a; border-radius: .65rem; background: #fff4e7; padding: .65rem .8rem; font-size: .78rem; line-height: 1.5; text-align: left; }
   .focus-task-area { text-align: left; }
 
@@ -1016,8 +863,7 @@
   }
 
   .focus-task-heading .eyebrow,
-  .focus-task-heading h1,
-  .session-tasks__heading h2 { margin: 0; }
+  .focus-task-heading h1 { margin: 0; }
   .focus-task-heading h1 { margin-top: .15rem; font-size: 1.45rem; }
 
   .locked-task {
@@ -1043,74 +889,8 @@
   .focus-task-area :global(.task-card .task-description),
   .focus-task-area :global(.task-card .description-toggle) { display: none; }
 
-  .focus-description-editor {
-    margin-top: .7rem;
-    border: 1px solid rgba(100, 95, 80, .15);
-    border-radius: .8rem;
-    background: rgba(255, 255, 255, .68);
-    padding: .75rem;
-  }
-
-  .description-heading {
-    display: flex;
-    min-height: 1.5rem;
-    align-items: center;
-    justify-content: space-between;
-    gap: .75rem;
-    margin-bottom: .4rem;
-    color: var(--muted);
-    font-size: .76rem;
-  }
-
-  .description-heading strong { color: var(--ink); font-size: .8rem; }
-  .save-state { color: var(--forest-2); font-size: .72rem; font-weight: 750; }
-  .save-state.error-state { color: var(--danger); }
-
   .session-rule { margin: .65rem .2rem 0; color: var(--muted); font-size: .78rem; line-height: 1.45; }
   .empty-focus { text-align: center; }
-
-  .choose-task-row { display: flex; justify-content: center; margin-top: 1.5rem; }
-
-  .choose-task-toggle {
-    display: inline-flex;
-    align-items: center;
-    gap: .5rem;
-    border: 1px solid rgba(80, 75, 65, .18);
-    border-radius: 999px;
-    background: rgba(255, 255, 255, .55);
-    color: var(--forest-2);
-    padding: .48rem .75rem;
-    font-size: .8rem;
-    font-weight: 750;
-  }
-
-  .choose-task-toggle:hover { background: #fff; }
-  .queue-count { min-width: 1.35rem; border-radius: 999px; background: #e8ede9; padding: .08rem .35rem; text-align: center; font-size: .7rem; }
-
-  .session-tasks { margin-top: .85rem; padding-top: 1rem; border-top: 1px solid rgba(100, 95, 80, .16); }
-
-  .session-tasks__heading {
-    display: flex;
-    align-items: end;
-    justify-content: space-between;
-    gap: 1rem;
-    margin-bottom: .75rem;
-  }
-
-  .session-tasks__heading h2 { font-size: 1.15rem; }
-
-  .blocked-filter {
-    display: grid;
-    min-width: 9.5rem;
-    gap: .2rem;
-    margin: 0;
-    color: var(--muted);
-    font-size: .7rem;
-    font-weight: 800;
-  }
-
-  .blocked-filter select { min-width: 0; }
-  .task-list-empty { margin: .6rem 0 0; color: var(--muted); font-size: .82rem; }
 
   .break-card { max-width: 540px; margin: 2rem auto 0; }
   .break-icon { font-size: 2.4rem; }
@@ -1118,40 +898,10 @@
   .break-card p { margin: 0 auto 1rem; color: var(--muted); line-height: 1.5; }
   .pinned-note { border-radius: .65rem; background: rgba(55, 95, 75, .07); padding: .7rem .8rem; }
 
-  .break-prompt-backdrop {
-    position: fixed;
-    z-index: 50;
-    inset: 0;
-    display: grid;
-    place-items: center;
-    background: rgba(22, 28, 24, .28);
-    padding: 1rem;
-  }
-
-  .break-prompt {
-    width: min(100%, 28rem);
-    border: 1px solid rgba(100, 95, 80, .16);
-    border-radius: .9rem;
-    background: var(--paper);
-    box-shadow: 0 24px 70px rgba(30, 35, 31, .22);
-    padding: 1.35rem;
-    text-align: left;
-  }
-
-  .break-prompt .eyebrow,
-  .break-prompt h2,
-  .break-prompt p { margin: 0; }
-  .break-prompt h2 { margin-top: .2rem; font-size: 1.45rem; }
-  .break-prompt p:not(.eyebrow) { margin-top: .5rem; color: var(--muted); line-height: 1.45; }
-  .break-prompt-actions { display: flex; justify-content: flex-end; gap: .65rem; margin-top: 1.15rem; }
-
   @media (max-width: 640px) {
     .focus-header { align-items: flex-start; }
     .focus-header-actions { flex-wrap: wrap; justify-content: flex-end; }
     .focus-content { padding-top: 1rem; }
-    .focus-task-heading,
-    .session-tasks__heading { align-items: flex-start; flex-direction: column; }
-    .blocked-filter { width: 100%; }
-    .break-prompt-actions { flex-wrap: wrap; }
+    .focus-task-heading { align-items: flex-start; flex-direction: column; }
   }
 </style>
