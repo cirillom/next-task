@@ -289,7 +289,7 @@ settings, including the credential secret.
    # NEXT_TASK_BACKUP_COMMAND=docker --context rootless exec next-task /app/.venv/bin/python -m app.backup send
    ```
 
-2. Run `docker compose up -d`, then `docker compose logs`. The container creates its own SSH key
+2. Run `docker compose pull`, `docker compose up -d`, then `docker compose logs`. The container creates its own SSH key
    and prints one line.
 3. Add that line to `~/.ssh/authorized_keys` on the server. It allows that key to produce a
    backup and nothing else. The user must be able to run `docker` there.
@@ -553,8 +553,8 @@ Never replace migrations with `Base.metadata.create_all()` in production.
 
 After a task is finished, abandoned or deleted, a message offers **Undo** for ten seconds. It
 restores the task exactly, including its subtasks, tags, blockers and the tasks it was
-blocking. Next Task keeps only each user's latest such action, for at most ten minutes, and
-refuses to undo it if any of those tasks changed in the meantime.
+blocking. Only each user's latest such action can be undone, within ten minutes, and only if
+none of those tasks changed in the meantime. The notifier deletes expired undo data.
 
 ## AI text to task
 
