@@ -15,6 +15,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     NEXT_TASK_FRONTEND_DIR=/app/frontend/dist \
     UV_NO_SYNC=1
 
+# The daily backup container connects to the server over SSH.
+RUN apt-get update \
+    && apt-get install --yes --no-install-recommends openssh-client \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY --from=ghcr.io/astral-sh/uv:0.11.8 /uv /uvx /bin/
 
 WORKDIR /app

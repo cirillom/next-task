@@ -26,4 +26,8 @@ The VM facts below were checked on 2026-11-23. Recheck them before acting; the r
 6. Verify both containers remain running, the app is healthy, `alembic current` is at the expected revision, and the database passes `PRAGMA quick_check`. Check the public HTTPS health route, `/sw.js`, authentication on the notifications API, worker logs and restart count, and worker outbound HTTPS connectivity. Confirm both containers received the intended settings without printing values. A push was delivered only if a subscribed device actually received it.
 7. Remove staged source and secret files by their exact names. Keep rollback backups until the deployment is accepted. Do not recursively delete wildcard-matched pytest directories or unrelated VM files. If rollback is needed, inspect the migration and database state before restoring a backup; do not assume a schema downgrade is safe.
 
+## Daily backup on the homeserver
+
+The homeserver runs the `next-task-backup` container from `~/services/next-task-backup` against this VM, as described in the README's "Daily backup". Data is in `/mnt/hdd/next-task-backup`. Because the VM uses rootless Docker, its `.env` sets `NEXT_TASK_BACKUP_COMMAND` with `/usr/bin/docker --context rootless`. The VM's `authorized_keys` limits that key to the same command, so change both together.
+
 Report the deployed image/revision, app and worker status, migration, health checks, backup location, and any unverified device delivery or update-command limitation.

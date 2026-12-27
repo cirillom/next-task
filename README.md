@@ -274,6 +274,36 @@ The image runs as UID/GID `10001`, so prepare the persistent directory first as
 documented in the deployment README. Secure cookies are enabled in the homeserver
 Compose file.
 
+### Daily backup
+
+A second container, on another machine, can copy a Next Task server every day at 03:00. It uses
+the same image and keeps only the latest good copy: both databases and the `NEXT_TASK_`
+settings, including the credential secret.
+
+1. Copy `deployment/backup/docker-compose.yml` to the machine that will hold the backup, with a
+   `.env` beside it:
+
+   ```dotenv
+   NEXT_TASK_BACKUP_SERVER=user@your-server
+   # Only for rootless Docker or another container name:
+   # NEXT_TASK_BACKUP_COMMAND=docker --context rootless exec next-task /app/.venv/bin/python -m app.backup send
+   ```
+
+2. Run `docker compose up -d`, then `docker compose logs`. The container creates its own SSH key
+   and prints one line.
+3. Add that line to `~/.ssh/authorized_keys` on the server. It allows that key to produce a
+   backup and nothing else. The user must be able to run `docker` there.
+
+The first backup runs within ten minutes; `docker compose restart` runs it at once. Failures are
+retried every ten minutes and never replace the last good copy. The container becomes unhealthy
+when the copy is more than 26 hours old. The server must run a version that includes
+`app.backup`.
+
+To restore, stop Next Task, copy `latest/next-task.sqlite3` and `latest/mcp-oauth.sqlite3` over
+the files in its data folder, delete any `-wal` and `-shm` files there, and make the files
+writable by the container user (`10001`). Put the values of `latest/settings.env` back in its
+environment, then start it.
+
 ### Invite-only accounts
 
 Public signup is disabled. To invite a beta user, have the app send a link using
