@@ -284,6 +284,32 @@ def test_text_to_task_includes_tag_parents_and_drops_ancestor_tags(
     }
 
 
+def test_text_to_task_priority_uses_only_this_users_scale(
+    logged_in_client: Callable[[str], TestClient],
+    monkeypatch,
+) -> None:
+    owner = logged_in_client("owner@example.com")
+    other = logged_in_client("other@example.com")
+    for number in range(12):
+        owner.post("/api/tasks", json={"title": f"Mine {number}", "priority": 20})
+        other.post("/api/tasks", json={"title": f"Theirs {number}", "priority": 900})
+    owner.post("/api/drafts", json={"title": "Drafts have no priority"})
+    save_key(owner)
+    urgency = 1
+
+    def fake_generate(*_args) -> GeneratedTask:
+        return GeneratedTask(
+            title="T", description=None, priority=urgency, due_date=None, tag_names=[]
+        )
+
+    monkeypatch.setattr(ai_routes, "generate_task_draft", fake_generate)
+    results = []
+    for urgency in (1, 3):  # noqa: B007
+        response = owner.post("/api/task-drafts/from-text", json={"text": "Anything"})
+        results.append(response.json()["priority"])
+    assert results == [20, 22]
+
+
 def test_text_to_task_fills_valid_active_parent_task_and_ignores_ineligible_ids(
     logged_in_client: Callable[[str], TestClient],
     monkeypatch,
@@ -373,11 +399,8 @@ def test_gemini_interactions_request_uses_structured_output() -> None:
         assert "status_name" not in body["response_format"]["schema"]["properties"]
         assert "parent_task_id" in body["response_format"]["schema"]["properties"]
         assert "parent_task_id" in body["response_format"]["schema"]["required"]
-        assert "existing_tasks" in body["system_instruction"]
-        assert "parent_task_id" in body["system_instruction"]
-        assert "tag_parents" in body["system_instruction"]
-        assert "most specific" in body["system_instruction"]
-        assert "parent or ancestor" in body["system_instruction"]
+        assert "never use a tag together with its parent" in body["system_instruction"]
+        assert "Calendar:" in body["input"] and "Buy groceries" in body["input"]
         assert (
             "omit their parent or ancestor tags"
             in body["response_format"]["schema"]["properties"]["tag_names"]["description"]
@@ -459,7 +482,7 @@ def draft_with(connection: Connection, status: int, payload: dict, seen: list) -
         return httpx.Response(status, content=iter([json.dumps(payload).encode()]))
 
     with httpx.Client(transport=httpx.MockTransport(handler)) as client:
-        return generate_task_draft(connection, {}, "Buy groceries", client)
+        return generate_task_draft(connection, {"today": "2026-12-27"}, "Buy groceries", client)
 
 
 def test_openai_draft_request_and_refusal() -> None:
@@ -531,6 +554,11 @@ def test_ollama_draft_request_and_string_errors() -> None:
     assert seen[0].extensions["sni_hostname"] == "ollama.example"
     assert "authorization" not in seen[0].headers
     assert json.loads(seen[0].content)["options"]["num_ctx"] >= 16_384
+
+    # The app corrects a date the model copied wrongly.
+    wrong = {**GENERATED, "date_words": "on tuesday", "due_date": "2027-01-01"}
+    reply = {"message": {"content": json.dumps(wrong)}, "done_reason": "stop"}
+    assert str(draft_with(connection, 200, reply, seen).due_date) == "2026-12-29"
 
     with pytest.raises(AIServiceError, match="not found"):
         draft_with(connection, 404, {"error": "model not found"}, seen)
