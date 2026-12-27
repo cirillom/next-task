@@ -1,6 +1,6 @@
 <script lang="ts">
   export let value = '';
-  export let type: 'text' | 'search' | 'password' | 'email' = 'text';
+  export let type: 'text' | 'search' | 'password' | 'email' | 'url' = 'text';
   export let className = '';
   export let disabled = false;
 </script>

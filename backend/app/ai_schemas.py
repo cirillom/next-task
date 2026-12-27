@@ -21,17 +21,21 @@ class AISettingsRead(StrictModel):
     masked_key: str | None
     model: str | None
     server: str | None
-    servers: list[str]
 
 
 class AIConnectionUpdate(StrictModel):
-    api_key: str | None = Field(default=None, min_length=20, max_length=512)
+    api_key: str | None = Field(default=None, max_length=512)
     server: str | None = Field(default=None, max_length=500)
 
     @field_validator("api_key", mode="before")
     @classmethod
     def clean_api_key(cls, value: str | None) -> str | None:
-        return value.strip() if isinstance(value, str) else value
+        if not isinstance(value, str):
+            return value
+        cleaned = value.strip()
+        if not (cleaned.isascii() and cleaned.isprintable()):
+            raise ValueError(localized("api.enterAnApiKey"))
+        return cleaned
 
 
 class AIModelRead(StrictModel):

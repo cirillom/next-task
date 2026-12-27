@@ -57,7 +57,7 @@
     modelError = '';
     modelsLoading = false;
     selectedModel = settings?.model || '';
-    server = settings?.server || settings?.servers[0] || '';
+    server = settings?.server || '';
     if (!settings?.configured) return;
     modelsLoading = true;
     try {
@@ -87,7 +87,7 @@
     }
   }
 
-  const save = () => run(() => aiApi.save(selected, selected === 'ollama' ? { server } : { api_key: apiKey }), 'ui.aiSettings.saved', 'ui.aiSettings.couldNotSave');
+  const save = () => run(() => aiApi.save(selected, { api_key: apiKey, ...(selected === 'ollama' ? { server } : {}) }), 'ui.aiSettings.saved', 'ui.aiSettings.couldNotSave');
   const activate = () => run(() => aiApi.activate(selected), 'ui.aiSettings.activated', 'ui.aiSettings.couldNotSave', false);
   const saveModel = () => run(() => aiApi.saveModel(selected, selectedModel), 'ui.aiSettings.modelSaved', 'ui.aiSettings.couldNotSaveModel', false);
 
@@ -119,9 +119,11 @@
       {#if selected === 'ollama'}
         <label>
           {$t('ui.aiSettings.server')}
-          <select bind:value={server} disabled={busy}>
-            {#each current?.servers ?? [] as url}<option value={url}>{url}</option>{/each}
-          </select>
+          <TextField type="url" bind:value={server} maxlength="500" placeholder={$t('ui.aiSettings.serverPlaceholder')} required />
+        </label>
+        <label>
+          {$t('ui.aiSettings.serverKey')}
+          <TextField type="password" bind:value={apiKey} maxlength="512" autocomplete="off" placeholder={current?.masked_key || ''} />
         </label>
         <p class="help">{$t('ui.aiSettings.serverHelp')}</p>
       {:else}
@@ -149,7 +151,7 @@
         {#if current?.configured && !current.active}
           <AppButton disabled={busy} on:click={activate}>{$t('ui.aiSettings.useProvider')}</AppButton>
         {/if}
-        <AppButton type="submit" variant="primary" disabled={busy || (selected === 'ollama' ? !server : apiKey.trim().length < 20)}>
+        <AppButton type="submit" variant="primary" disabled={busy || (selected === 'ollama' ? !server.trim() : apiKey.trim().length < 20)}>
           {busy ? $t('ui.aiSettings.saving') : selected === 'ollama' ? $t('ui.aiSettings.saveServer') : current?.configured ? $t('ui.aiSettings.replaceKey') : $t('ui.aiSettings.saveKey')}
         </AppButton>
       </div>

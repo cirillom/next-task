@@ -14,7 +14,6 @@ from app.ai_schemas import (
     TextToTaskRequest,
 )
 from app.auth.security import get_session_user, require_permissions
-from app.config import get_settings
 from app.database import get_db
 from app.i18n import error_detail, localized
 from app.models import AIConnection, Tag, TagRelationship, Task, User
@@ -22,6 +21,7 @@ from app.services.ai import (
     PROVIDER_NAMES,
     AIServiceError,
     Connection,
+    clean_server,
     default_model,
     generate_task_draft,
     list_models,
@@ -30,14 +30,6 @@ from app.services.credentials import CredentialError, decrypt_credential, encryp
 from app.services.tags import ancestor_ids, tag_display_names
 
 router = APIRouter(tags=["ai"])
-
-
-def available_providers() -> list[ProviderId]:
-    return [
-        provider
-        for provider in PROVIDER_NAMES
-        if provider != "ollama" or get_settings().ollama_server_list
-    ]
 
 
 def integration_status(db: Session, user: User, provider: ProviderId) -> AISettingsRead:
@@ -50,16 +42,12 @@ def integration_status(db: Session, user: User, provider: ProviderId) -> AISetti
         masked_key="••••••••••••" if saved and saved.api_key_encrypted else None,
         model=(saved.model if saved else None) or default_model(provider),
         server=saved.server if saved else None,
-        servers=get_settings().ollama_server_list if provider == "ollama" else [],
     )
 
 
 def load_connection(db: Session, user: User, provider: ProviderId) -> Connection:
     saved = db.get(AIConnection, (user.id, provider))
-    # A server the operator has since removed must not be contacted any more.
-    if saved is None or (
-        provider == "ollama" and saved.server not in get_settings().ollama_server_list
-    ):
+    if saved is None:
         raise HTTPException(
             status_code=409,
             detail=localized("api.connectAiProviderFirst", provider=PROVIDER_NAMES[provider]),
@@ -85,7 +73,7 @@ def list_ai_settings(
     db: Session = Depends(get_db),
     user: User = Depends(require_permissions("gemini:read")),
 ) -> list[AISettingsRead]:
-    return [integration_status(db, user, provider) for provider in available_providers()]
+    return [integration_status(db, user, provider) for provider in PROVIDER_NAMES]
 
 
 @router.get("/api/integrations/{provider}", response_model=AISettingsRead)
@@ -106,17 +94,25 @@ def save_ai_connection(
 ) -> AISettingsRead:
     values: dict[str, str | None] = {"api_key_encrypted": None, "server": None, "model": None}
     if provider == "ollama":
-        if payload.server not in get_settings().ollama_server_list:
-            raise HTTPException(status_code=422, detail=localized("api.chooseAnOllamaServer"))
-        models = available_models(Connection(provider, server=payload.server))
+        server = clean_server(payload.server)
+        if server is None:
+            raise HTTPException(status_code=422, detail=localized("api.ollamaServerMustBePublic"))
+        api_key = payload.api_key or ""
+        saved = db.get(AIConnection, (user.id, provider))
+        # Keep the saved key for the same server only; never send it to a different one.
+        if not api_key and saved and saved.server == server:
+            api_key = load_connection(db, user, provider).api_key
+        models = available_models(Connection(provider, api_key, server))
         if not models:
             raise HTTPException(status_code=409, detail=localized("api.ollamaServerHasNoModels"))
-        values.update(server=payload.server, model=models[0].id)
+        values.update(server=server, model=models[0].id)
     else:
-        if payload.api_key is None:
+        api_key = payload.api_key or ""
+        if len(api_key) < 20:
             raise HTTPException(status_code=422, detail=localized("api.enterAnApiKey"))
+    if api_key:
         try:
-            values["api_key_encrypted"] = encrypt_credential(payload.api_key)
+            values["api_key_encrypted"] = encrypt_credential(api_key)
         except CredentialError as error:
             raise HTTPException(status_code=503, detail=error_detail(error)) from error
     db.merge(AIConnection(user_id=user.id, provider=provider, **values))

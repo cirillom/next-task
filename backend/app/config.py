@@ -16,7 +16,6 @@ class Settings(BaseSettings):
     cookie_secure: bool = False
     credential_secret: SecretStr = SecretStr("")
     gemini_model: str = "gemini-3.1-flash-lite"
-    ollama_servers: str = ""
     public_app_url: str = ""
     smtp_host: str = ""
     smtp_port: int = 587
@@ -35,10 +34,6 @@ class Settings(BaseSettings):
     mcp_oauth_db_path: Path | None = None
     oauth_access_token_ttl_seconds: int = 3600
     oauth_refresh_token_ttl_seconds: int = 2592000
-
-    @property
-    def ollama_server_list(self) -> list[str]:
-        return [url.strip().rstrip("/") for url in self.ollama_servers.split(",") if url.strip()]
 
     @property
     def resolved_mcp_public_url(self) -> str:

@@ -588,12 +588,11 @@ Replacing or removing a key resets the selection. `NEXT_TASK_GEMINI_MODEL` overr
 default Gemini model until a user chooses one. For recent Claude models, a request that Claude
 declines is retried on another Claude model through Anthropic's `fallbacks` option.
 
-Ollama is offered only when the operator lists the servers that users may choose from, because
-Next Task contacts them from its own network:
-
-```dotenv
-NEXT_TASK_OLLAMA_SERVERS=http://ollama:11434,http://192.168.1.20:11434
-```
+Ollama users enter their own server. Next Task contacts it from its own network, so the address
+must be `https://` with a valid certificate and must resolve to public IPv4 addresses only;
+private and internal addresses are refused on every request and redirects are not followed.
+Ollama has no password: put it behind a proxy that checks a key, and save that key with the
+address. It is sent as `Authorization: Bearer <key>`.
 
 Local models can take minutes to load, so raise the read timeout of any reverse proxy in front
 of Next Task above its usual 60 seconds.

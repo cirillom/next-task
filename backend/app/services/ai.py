@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import ipaddress
 import json
 import re
+import socket
+import time
 from dataclasses import dataclass
 from typing import Any
 
@@ -32,6 +35,9 @@ ANTHROPIC_FALLBACK_MODELS = {
 REASONING_OUTPUT_TOKENS = 16_000
 # Ollama can default to 4,096 tokens and silently drops the start of longer prompts.
 OLLAMA_CONTEXT_TOKENS = 16_384
+# Ollama servers are chosen by users, so their replies are not trusted to end.
+OLLAMA_REPLY_BYTES = 2_000_000
+OLLAMA_REPLY_SECONDS = 300
 
 PROVIDER_NAMES: dict[ProviderId, str] = {
     "gemini": "Gemini",
@@ -143,7 +149,44 @@ def _headers(connection: Connection) -> dict[str, str]:
         return {"Authorization": f"Bearer {connection.api_key}"}
     if connection.provider == "anthropic":
         return {"x-api-key": connection.api_key, "anthropic-version": ANTHROPIC_VERSION}
-    return {}
+    return {"Authorization": f"Bearer {connection.api_key}"} if connection.api_key else {}
+
+
+def clean_server(value: str | None) -> str | None:
+    """A plain https:// address without a trailing slash, or None."""
+    try:
+        url = httpx.URL((value or "").strip())
+    except httpx.InvalidURL:
+        return None
+    if url.scheme != "https" or not url.host or url.userinfo or url.query or url.fragment:
+        return None
+    return str(url).rstrip("/")
+
+
+def _pinned(connection: Connection, address: str) -> tuple[httpx.URL, dict[str, str], str]:
+    """Point a request at the public IP just checked, so a second lookup cannot change it."""
+    url = httpx.URL(address)
+    host = url.raw_host.decode("ascii")
+    try:
+        found = socket.getaddrinfo(host, url.port or 443, socket.AF_INET, socket.SOCK_STREAM)
+    except (OSError, UnicodeError) as error:
+        raise connection.error("api.aiUnreachable") from error
+    addresses = [ipaddress.IPv4Address(item[4][0]) for item in found]
+    if not addresses or any(not ip.is_global or ip.is_multicast for ip in addresses):
+        raise connection.error("api.ollamaServerMustBePublic", 422)
+    # The certificate is still checked against the original name.
+    return url.copy_with(host=str(addresses[0])), {"Host": url.netloc.decode("ascii")}, host
+
+
+def _read_limited(connection: Connection, response: httpx.Response, started: float) -> bytes:
+    content = b""
+    for chunk in response.iter_raw():
+        content += chunk
+        if len(content) > OLLAMA_REPLY_BYTES:
+            raise connection.error("api.aiInvalidResponse")
+        if time.monotonic() - started > OLLAMA_REPLY_SECONDS:
+            raise connection.error("api.aiTimeout", 504)
+    return content
 
 
 def _error_detail(response: httpx.Response, api_key: str) -> str | None:
@@ -171,14 +214,23 @@ def _request(
     params: dict[str, Any] | None = None,
     body: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    headers = {**_headers(connection), **(headers or {})}
+    target: httpx.URL | str = url
+    extensions = {}
+    if connection.provider == "ollama":
+        target, host_header, name = _pinned(connection, url)
+        headers |= {**host_header, "Accept-Encoding": "identity"}
+        extensions = {"sni_hostname": name}
+    started = time.monotonic()
     try:
-        response = client.request(
-            method,
-            url,
-            headers={**_headers(connection), **(headers or {})},
-            params=params,
-            json=body,
-        )
+        with client.stream(
+            method, target, headers=headers, params=params, json=body, extensions=extensions
+        ) as response:
+            if connection.provider == "ollama":
+                content = _read_limited(connection, response, started)
+                response = httpx.Response(response.status_code, content=content)
+            else:
+                response.read()
     except httpx.TimeoutException as error:
         raise connection.error("api.aiTimeout", 504) from error
     except httpx.HTTPError as error:
@@ -255,7 +307,7 @@ def _ollama_models(connection: Connection, client: httpx.Client) -> dict[str, st
     return {
         item["name"]: item["name"]
         for item in sorted(payload["models"], key=lambda item: item.get("size", 0))
-        if "completion" in item.get("capabilities", ["completion"])
+        if "completion" in item.get("capabilities", ["completion"]) and len(item["name"]) <= 200
     }
 
 
@@ -413,7 +465,7 @@ def generate_task_draft(
 ) -> GeneratedTask:
     if http_client is None:
         # Local models can need minutes to load; hosted ones may reason before answering.
-        seconds = 300 if connection.provider == "ollama" else 120
+        seconds = OLLAMA_REPLY_SECONDS if connection.provider == "ollama" else 120
         with httpx.Client(timeout=httpx.Timeout(seconds, connect=10)) as client:
             return generate_task_draft(connection, user_context, natural_language_text, client)
     prompt = json.dumps(

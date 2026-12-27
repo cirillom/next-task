@@ -1,16 +1,28 @@
 import json
+import socket
 from collections.abc import Callable
 
 import httpx
 import pytest
 from app.ai_schemas import AIModelRead, GeneratedTask
-from app.config import get_settings
 from app.database import SessionLocal
 from app.models import AIConnection, User
 from app.routes import ai as ai_routes
 from app.services.ai import AIServiceError, Connection, generate_task_draft, list_models
 from fastapi.testclient import TestClient
 from sqlalchemy import select
+
+
+@pytest.fixture(autouse=True)
+def dns(monkeypatch) -> dict[str, list[str]]:
+    """Names resolve to a public address unless a test says otherwise."""
+    names: dict[str, list[str]] = {}
+
+    def lookup(host, port, *_args):
+        return [(None, None, None, "", (ip, port)) for ip in names.get(host, ["93.184.215.14"])]
+
+    monkeypatch.setattr(socket, "getaddrinfo", lookup)
+    return names
 
 
 def save_key(client: TestClient, key: str = "AIza-test-key-with-enough-characters") -> dict:
@@ -38,7 +50,6 @@ def test_gemini_key_is_encrypted_and_never_returned(
         "masked_key": "••••••••••••",
         "model": "gemini-3.1-flash-lite",
         "server": None,
-        "servers": [],
     }
     assert key not in json.dumps(status)
 
@@ -445,7 +456,7 @@ GENERATED = {
 def draft_with(connection: Connection, status: int, payload: dict, seen: list) -> GeneratedTask:
     def handler(request: httpx.Request) -> httpx.Response:
         seen.append(request)
-        return httpx.Response(status, json=payload)
+        return httpx.Response(status, content=iter([json.dumps(payload).encode()]))
 
     with httpx.Client(transport=httpx.MockTransport(handler)) as client:
         return generate_task_draft(connection, {}, "Buy groceries", client)
@@ -510,11 +521,14 @@ def test_claude_draft_request_and_stop_reasons() -> None:
 
 
 def test_ollama_draft_request_and_string_errors() -> None:
-    connection = Connection("ollama", server="http://ollama:11434", model="gemma4:e4b")
+    connection = Connection("ollama", server="https://ollama.example:8443", model="gemma4:e4b")
     seen: list[httpx.Request] = []
     reply = {"message": {"content": json.dumps(GENERATED)}, "done_reason": "stop"}
     assert draft_with(connection, 200, reply, seen).title == "Buy groceries"
-    assert str(seen[0].url) == "http://ollama:11434/api/chat"
+    # The request goes to the checked address; the name is kept for the certificate and proxy.
+    assert str(seen[0].url) == "https://93.184.215.14:8443/api/chat"
+    assert seen[0].headers["host"] == "ollama.example:8443"
+    assert seen[0].extensions["sni_hostname"] == "ollama.example"
     assert "authorization" not in seen[0].headers
     assert json.loads(seen[0].content)["options"]["num_ctx"] >= 16_384
 
@@ -560,39 +574,84 @@ def test_ollama_draft_request_and_string_errors() -> None:
     ],
 )
 def test_model_lists_keep_only_usable_models(provider, payload, expected) -> None:
-    transport = httpx.MockTransport(lambda _request: httpx.Response(200, json=payload))
+    transport = httpx.MockTransport(
+        lambda _request: httpx.Response(200, content=iter([json.dumps(payload).encode()]))
+    )
     with httpx.Client(transport=transport) as client:
-        models = list_models(Connection(provider, "key", "http://ollama"), client)
+        models = list_models(Connection(provider, "key", "https://ollama.example"), client)
     assert [model.id for model in models] == expected
 
 
-def test_ollama_accepts_only_servers_listed_by_the_operator(
+@pytest.mark.parametrize(
+    "addresses",
+    [
+        ["127.0.0.1"],
+        ["10.0.0.5"],
+        ["172.17.0.1"],
+        ["192.168.1.20"],
+        ["100.64.0.1"],
+        ["169.254.169.254"],
+        ["0.0.0.0"],
+        ["224.0.0.1"],
+        ["93.184.215.14", "10.0.0.5"],
+        [],
+    ],
+)
+def test_ollama_never_contacts_private_addresses(dns, addresses) -> None:
+    dns["ollama.example"] = addresses
+    seen: list[httpx.Request] = []
+    connection = Connection("ollama", "key", "https://ollama.example", "m")
+    with pytest.raises(AIServiceError) as refused:
+        draft_with(connection, 200, {}, seen)
+    assert refused.value.status_code == 422
+    assert seen == []
+
+
+def test_ollama_replies_are_limited_and_redirects_ignored(monkeypatch) -> None:
+    connection = Connection("ollama", "key", "https://ollama.example", "m")
+    monkeypatch.setattr("app.services.ai.OLLAMA_REPLY_BYTES", 10)
+    with pytest.raises(AIServiceError):
+        draft_with(connection, 200, {"message": "x" * 50}, [])
+    seen: list[httpx.Request] = []
+    with pytest.raises(AIServiceError):
+        draft_with(connection, 302, {}, seen)
+    assert len(seen) == 1
+
+
+def test_each_user_saves_their_own_ollama_server(
     logged_in_client: Callable[[str], TestClient], monkeypatch
 ) -> None:
     client = logged_in_client("owner@example.com")
-    contacted: list[str] = []
+    contacted: list[tuple[str, str]] = []
 
     def fake_models(connection: Connection) -> list[AIModelRead]:
-        contacted.append(connection.server)
+        contacted.append((connection.server, connection.api_key))
         return [AIModelRead(id="gemma4:e4b", name="gemma4:e4b")]
 
     monkeypatch.setattr(ai_routes, "list_models", fake_models)
     path = "/api/integrations/ollama"
-    assert "ollama" not in [item["provider"] for item in client.get("/api/integrations").json()]
-    assert client.put(path, json={"server": "http://169.254.169.254"}).status_code == 422
-    assert client.put(path, json={}).status_code == 422
+    for bad in ("http://ollama.example", "https://u:p@ollama.example", "ollama", "file:///x", None):
+        assert client.put(path, json={"server": bad}).status_code == 422
+    assert client.put(path, json={"server": "https://a.example", "api_key": "é"}).status_code == 422
     assert contacted == []
 
-    monkeypatch.setattr(get_settings(), "ollama_servers", "http://one:11434/, http://two:11434")
-    assert client.put(path, json={"server": "http://three:11434"}).status_code == 422
-    saved = client.put(path, json={"server": "http://two:11434"}).json()
-    assert (saved["active"], saved["model"]) == (True, "gemma4:e4b")
-    assert contacted == ["http://two:11434"]
-
-    monkeypatch.setattr(get_settings(), "ollama_servers", "http://one:11434")
-    assert client.get(f"{path}/models").status_code == 409
-    assert client.post("/api/task-drafts/from-text", json={"text": "Hi"}).status_code == 409
-    assert contacted == ["http://two:11434"]
+    saved = client.put(path, json={"server": " https://a.example/ ", "api_key": "short"}).json()
+    assert (saved["active"], saved["server"], saved["model"]) == (
+        True,
+        "https://a.example",
+        "gemma4:e4b",
+    )
+    assert saved["masked_key"] and "short" not in json.dumps(saved)
+    client.put(path, json={"server": "https://a.example", "api_key": ""})
+    client.put(path, json={"server": "https://b.example", "api_key": ""})
+    # A saved key stays with its server and is never sent to another one.
+    assert contacted == [
+        ("https://a.example", "short"),
+        ("https://a.example", "short"),
+        ("https://b.example", ""),
+    ]
+    other = logged_in_client("other@example.com")
+    assert other.get(path).json()["server"] is None
 
 
 def test_switching_and_removing_providers(

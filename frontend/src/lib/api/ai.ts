@@ -8,7 +8,6 @@ export interface AiSettings {
   masked_key: string | null;
   model: string | null;
   server: string | null;
-  servers: string[];
 }
 
 export interface AiModel {
@@ -36,7 +35,7 @@ type Provider = AiSettings['provider'];
 
 export const aiApi = {
   settings: () => request<AiSettings[]>('/api/integrations'),
-  save: (provider: Provider, connection: { api_key: string } | { server: string }) =>
+  save: (provider: Provider, connection: { api_key: string; server?: string }) =>
     request<AiSettings>(`/api/integrations/${provider}`, json('PUT', connection)),
   activate: (provider: Provider) =>
     request<AiSettings>(`/api/integrations/${provider}/activate`, json('POST')),
