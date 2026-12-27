@@ -89,7 +89,7 @@
       </fieldset>
       {#if error}<p class="error">{$text(error)}</p>{/if}
       {#if notice}<p class="notice">{$text(notice)}</p>{/if}
-      <AppButton type="submit" variant="primary" disabled={saving}>{saving ? $t('ui.geminiSettings.saving') : $t('ui.pomodoroSettings.savePomodoroSettings')}</AppButton>
+      <AppButton type="submit" variant="primary" disabled={saving}>{saving ? $t('ui.aiSettings.saving') : $t('ui.pomodoroSettings.savePomodoroSettings')}</AppButton>
     </form>
   {/if}
 </section>

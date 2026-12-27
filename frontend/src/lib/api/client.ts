@@ -16,6 +16,7 @@ import type {
 import { get } from 'svelte/store';
 import { locale, LocalizedError, message, type Language, type Message, type Values } from '../i18n';
 import { emitNotificationsChanged } from '../notifications';
+import { undoable, type UndoAction } from '../undo';
 
 export class ApiError extends LocalizedError {
   constructor(
@@ -193,17 +194,24 @@ export const api = {
     request<Task>('/api/tasks', json('POST', body)),
   updateTask: (id: number, body: Partial<TaskInput> & { expected_description?: string | null }) =>
     request<Task>(`/api/tasks/${id}`, json('PATCH', body)),
-  deleteTask: async (id: number) => {
+  undoTask: async (id: number, action: UndoAction) => {
+    await request<void>(`/api/tasks/${id}/undo`, json('POST', { action }));
+    emitNotificationsChanged();
+  },
+  deleteTask: async (id: number, title: string) => {
     await request<void>(`/api/tasks/${id}`, json('DELETE'));
+    undoable.set({ action: 'delete', id, title });
     emitNotificationsChanged();
   },
   finishTask: async (id: number) => {
     const task = await request<Task>(`/api/tasks/${id}/finish`, json('POST'));
+    undoable.set({ action: 'finish', id, title: task.title });
     emitNotificationsChanged();
     return task;
   },
   abandonTask: async (id: number) => {
     const task = await request<Task>(`/api/tasks/${id}/abandon`, json('POST'));
+    undoable.set({ action: 'abandon', id, title: task.title });
     emitNotificationsChanged();
     return task;
   },

@@ -274,6 +274,36 @@ The image runs as UID/GID `10001`, so prepare the persistent directory first as
 documented in the deployment README. Secure cookies are enabled in the homeserver
 Compose file.
 
+### Daily backup
+
+A second container, on another machine, can copy a Next Task server every day at 03:00. It uses
+the same image and keeps only the latest good copy: both databases and the `NEXT_TASK_`
+settings, including the credential secret.
+
+1. Copy `deployment/backup/docker-compose.yml` to the machine that will hold the backup, with a
+   `.env` beside it:
+
+   ```dotenv
+   NEXT_TASK_BACKUP_SERVER=user@your-server
+   # Only for rootless Docker or another container name:
+   # NEXT_TASK_BACKUP_COMMAND=docker --context rootless exec next-task /app/.venv/bin/python -m app.backup send
+   ```
+
+2. Run `docker compose pull`, `docker compose up -d`, then `docker compose logs`. The container creates its own SSH key
+   and prints one line.
+3. Add that line to `~/.ssh/authorized_keys` on the server. It allows that key to produce a
+   backup and nothing else. The user must be able to run `docker` there.
+
+The first backup runs within ten minutes; `docker compose restart` runs it at once. Failures are
+retried every ten minutes and never replace the last good copy. The container becomes unhealthy
+when the copy is more than 26 hours old. The server must run a version that includes
+`app.backup`.
+
+To restore, stop Next Task, copy `latest/next-task.sqlite3` and `latest/mcp-oauth.sqlite3` over
+the files in its data folder, delete any `-wal` and `-shm` files there, and make the files
+writable by the container user (`10001`). Put the values of `latest/settings.env` back in its
+environment, then start it.
+
 ### Invite-only accounts
 
 Public signup is disabled. To invite a beta user, have the app send a link using
@@ -519,10 +549,18 @@ The status-to-tag and workspace-removal migrations are one-way; restore a SQLite
 backup if either needs to be undone.
 Never replace migrations with `Base.metadata.create_all()` in production.
 
-## Gemini text to task
+## Undo
 
-Each user can add a personal Gemini API key in **Settings -> Gemini text to task**.
-Users can select **+ New task**, enter natural
+After a task is finished, abandoned or deleted, a message offers **Undo** for ten seconds. It
+restores the task exactly, including its subtasks, tags, blockers and the tasks it was
+blocking. Only each user's latest such action can be undone, within ten minutes, and only if
+none of those tasks changed in the meantime. The notifier deletes expired undo data.
+
+## AI text to task
+
+Each user can connect Gemini, OpenAI, Claude or an Ollama server in **Settings -> Text to
+task**, and switch between the connected ones. Each starts on its simplest model (for Ollama,
+the smallest installed); another can be chosen there. Users can select **+ New task**, enter natural
 language in Quick Capture, choose **Text to task**, and review an editable task before
 anything is created. The review includes title, Markdown description, priority,
 due date, existing tags, and suggested new tags.
@@ -533,9 +571,9 @@ the dedicated **Drafts** page. **Save draft** keeps priority 0; **Save as task**
 normal priority. Drafts are excluded from normal task lists, Next, and Pomodoro
 until activated.
 
-Drafting sends the entered text plus the user's tag
-names to Gemini. The personal API key is encrypted in SQLite and is never returned to
-the browser after it is saved. Server-side encryption requires a stable value of at least
+Drafting sends the entered text, the user's tag names and the titles of their open tasks to
+the provider in use. API keys are personal, encrypted in SQLite and never returned to
+the browser after they are saved. Server-side encryption requires a stable value of at least
 32 characters:
 
 ```dotenv
@@ -543,11 +581,21 @@ NEXT_TASK_CREDENTIAL_SECRET=<random value kept outside Git>
 ```
 
 Set it before the first API key is saved and keep it unchanged across deployments. If
-it is lost or replaced, users must save their Gemini keys again.
-Each user can choose a text model in Settings from the models Google lists for their
-key. The selected model is saved per user and used for future drafts. Replacing or
-removing the key resets the selection. The default is `gemini-3.1-flash-lite`.
-`NEXT_TASK_GEMINI_MODEL` overrides the server default until a user chooses a model.
+it is lost or replaced, users must save their API keys again.
+
+Each user can choose a model in Settings from the text models their provider lists.
+Replacing or removing a key resets the selection. `NEXT_TASK_GEMINI_MODEL` overrides the
+default Gemini model until a user chooses one. For recent Claude models, a request that Claude
+declines is retried on another Claude model through Anthropic's `fallbacks` option.
+
+Ollama users enter their own server. Next Task contacts it from its own network, so the address
+must be `https://` with a valid certificate and must resolve to public IPv4 addresses only;
+private and internal addresses are refused on every request and redirects are not followed.
+Ollama has no password: put it behind a proxy that checks a key, and save that key with the
+address. It is sent as `Authorization: Bearer <key>`.
+
+Local models can take minutes to load, so raise the read timeout of any reverse proxy in front
+of Next Task above its usual 60 seconds.
 
 ## Tags
 
@@ -622,10 +670,10 @@ there is no default permission grant, wildcard, or account-management scope.
 | `pomodoro:read`, `pomodoro:write` | Timer settings and session state, including pinned task and scope IDs | Change settings, scope and pinned task; start, skip, dismiss or end a session |
 | `notifications:read`, `notifications:write` | Notifications, including task titles, and device subscription metadata | Set timezone, manage subscriptions, send test notifications and mark read |
 | `settings:read`, `settings:write` | Scoring formula | Change scoring formula |
-| `gemini:read`, `gemini:write` | Masked integration status and available models | Generate task drafts using the configured Gemini key; also requires `tasks:read` and `tags:read` |
+| `gemini:read`, `gemini:write` | Masked status and available models of every AI provider | Generate task drafts using the AI provider in use; also requires `tasks:read` and `tags:read` |
 
 Reference search and batch resolution require both `tasks:read` and `tags:read`,
-including the read-only `POST /api/references/resolve` endpoint. Gemini key/model
+including the read-only `POST /api/references/resolve` endpoint. AI provider key/model
 management and account email/password/language changes require a browser session.
 
 For example, in Nushell, with the token already set in your environment:

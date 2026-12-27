@@ -30,5 +30,5 @@ def decrypt_credential(value: str) -> str:
         return _fernet().decrypt(value.encode()).decode()
     except InvalidToken as error:
         raise CredentialError(
-            localized("api.geminiKeyUnreadable")
+            localized("api.aiKeyUnreadable")
         ) from error

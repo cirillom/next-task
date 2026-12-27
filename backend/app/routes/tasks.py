@@ -4,7 +4,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import exists, or_, select, update
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.auth.security import require_permissions
 from app.database import get_db
@@ -18,14 +18,16 @@ from app.schemas import (
     TaskCreate,
     TaskRead,
     TaskSummary,
+    TaskUndo,
     TaskUpdate,
 )
 from app.services.notifications import record_dependency_unblock_notification
-from app.services.scoring import ScoringPlan, plan_scoring, score_task
+from app.services.scoring import ScoringPlan, plan_scoring
 from app.services.tags import (
     ancestor_ids,
     descendant_ids,
     tag_display_names,
+    tag_graph,
     tag_summary,
     tags_by_ids,
 )
@@ -38,6 +40,7 @@ from app.services.tasks import (
     validate_parent,
     validate_tags,
 )
+from app.services.undo import UndoConflictError, capture, save_undo, undo
 
 router = APIRouter(prefix="/api/tasks", tags=["tasks"])
 
@@ -78,11 +81,11 @@ def waiting_tasks(task: Task, blocked_tasks: dict[int, list[Task]]) -> list[Task
 def rank_metadata_for(
     task: Task, waiting: list[Task], scoring: ScoringPlan
 ) -> tuple[float, int | None, float | None]:
-    ranking_score = round(score_task(task, scoring.now, scoring.formula), 2)
+    ranking_score = scoring.scores[task.id]
     source_task_id: int | None = None
     source_score: float | None = None
     for source in waiting:
-        score = round(score_task(source, scoring.now, scoring.formula), 2)
+        score = scoring.scores[source.id]
         if score > ranking_score:
             ranking_score = source_score = score
             source_task_id = source.id
@@ -97,22 +100,27 @@ def task_read(
     ranking_source_score: float | None = None,
     display_names: dict[int, str] | None = None,
     scoring: ScoringPlan | None = None,
+    inherited_tags: list[Tag] | None = None,
+    blocked_tasks: list[Task] | None = None,
 ) -> TaskRead:
     scoring = scoring or plan_scoring([task])
     names = display_names if display_names is not None else tag_display_names(db, task.user_id)
     direct_ids = {tag.id for tag in task.tags}
-    inherited = tags_by_ids(db, ancestor_ids(db, direct_ids) - direct_ids)
+    if inherited_tags is None:
+        inherited_tags = tags_by_ids(db, ancestor_ids(db, direct_ids) - direct_ids)
     now = datetime.now(UTC)
     active_blocks = [block for block in task.blocks if block_is_active(block, now)]
-    blocked_tasks = db.scalars(
-        select(Task)
-        .join(TaskBlock, TaskBlock.task_id == Task.id)
-        .where(
-            TaskBlock.blocking_task_id == task.id,
-            TaskBlock.unblocked_at.is_(None),
-        )
-    ).all()
-    own_score = round(score_task(task, scoring.now, scoring.formula), 2)
+    if blocked_tasks is None:
+        blocked_tasks = db.scalars(
+            select(Task)
+            .join(TaskBlock, TaskBlock.task_id == Task.id)
+            .where(
+                TaskBlock.blocking_task_id == task.id,
+                TaskBlock.unblocked_at.is_(None),
+            )
+            .order_by(TaskBlock.id)
+        ).all()
+    own_score = scoring.scores[task.id]
     return TaskRead(
         id=task.id,
         user_id=task.user_id,
@@ -143,7 +151,7 @@ def task_read(
             None if ranking_source_score is None else round(ranking_source_score, 2)
         ),
         direct_tags=[tag_summary(tag, names) for tag in task.tags],
-        inherited_tags=[tag_summary(tag, names) for tag in inherited],
+        inherited_tags=[tag_summary(tag, names) for tag in inherited_tags],
         current_block=BlockRead.model_validate(active_blocks[0]) if active_blocks else None,
         active_blocks=[BlockRead.model_validate(block) for block in active_blocks],
         blocking_history=[BlockRead.model_validate(block) for block in task.blocks],
@@ -156,26 +164,27 @@ def hierarchy_ranked_task_reads(db: Session, tasks: list[Task]) -> list[TaskRead
     if not tasks:
         return []
 
-    blocked_tasks: dict[int, list[Task]] = {}
-    for blocker_id, blocked in db.execute(
-        select(TaskBlock.blocking_task_id, Task)
-        .join(Task, TaskBlock.task_id == Task.id)
-        .where(
-            Task.user_id == tasks[0].user_id,
-            TaskBlock.blocking_task_id.is_not(None),
-            TaskBlock.unblocked_at.is_(None),
+    user_id = tasks[0].user_id
+    # Holding every task keeps parent, subtask and blocker lookups in memory, not one query each.
+    user_tasks = db.scalars(
+        select(Task)
+        .where(Task.user_id == user_id)
+        .options(
+            selectinload(Task.tags),
+            selectinload(Task.subtasks),
+            selectinload(Task.blocks).selectinload(TaskBlock.blocking_task),
         )
-        .order_by(TaskBlock.id)
-    ):
-        blocked_tasks.setdefault(blocker_id, []).append(blocked)
+    ).all()
+    blocked_tasks: dict[int, list[Task]] = {}
+    all_blocks = [(block.id, block, blocked) for blocked in user_tasks for block in blocked.blocks]
+    for _, block, blocked in sorted(all_blocks, key=lambda item: item[0]):
+        if block.blocking_task_id is not None and block.unblocked_at is None:
+            blocked_tasks.setdefault(block.blocking_task_id, []).append(blocked)
     waiting = {task.id: waiting_tasks(task, blocked_tasks) for task in tasks}
     scoring_tasks = {task.id: task for task in tasks}
     for sources in waiting.values():
         scoring_tasks.update((source.id, source) for source in sources)
     scoring = plan_scoring(scoring_tasks.values())
-    own_scores = {
-        task.id: round(score_task(task, scoring.now, scoring.formula), 2) for task in tasks
-    }
     rank_metadata = {task.id: rank_metadata_for(task, waiting[task.id], scoring) for task in tasks}
     waiting_ids = {task_id: {source.id for source in waiting[task_id]} for task_id in waiting}
     dependencies: dict[int, set[int]] = {task.id: set() for task in tasks}
@@ -201,14 +210,21 @@ def hierarchy_ranked_task_reads(db: Session, tasks: list[Task]) -> list[TaskRead
             available,
             key=lambda task: (
                 rank_metadata[task.id][0],
-                own_scores[task.id],
+                scoring.scores[task.id],
                 -task.id,
             ),
         )
         ordered.append(chosen)
         del remaining[chosen.id]
 
-    names = tag_display_names(db, tasks[0].user_id)
+    names = tag_display_names(db, user_id)
+    tags, tag_ancestors = tag_graph(db, user_id)
+
+    def inherited_tags(task: Task) -> list[Tag]:
+        direct_ids = {tag.id for tag in task.tags}
+        ids = set().union(*(tag_ancestors[tag_id] for tag_id in direct_ids)) - direct_ids
+        return sorted((tags[tag_id] for tag_id in ids), key=lambda tag: (tag.name, tag.id))
+
     return [
         task_read(
             db,
@@ -218,6 +234,8 @@ def hierarchy_ranked_task_reads(db: Session, tasks: list[Task]) -> list[TaskRead
             ranking_source_score=rank_metadata[task.id][2],
             display_names=names,
             scoring=scoring,
+            inherited_tags=inherited_tags(task),
+            blocked_tasks=blocked_tasks.get(task.id, []),
         )
         for task in ordered
     ]
@@ -362,6 +380,7 @@ def delete_task(
 ) -> Response:
     task = get_task_for_user(db, task_id, user)
     now = datetime.now(UTC)
+    before = capture(db, [task.id, *(child.id for child in task.subtasks)])
     dependent_ids = list(
         db.scalars(
             select(TaskBlock.task_id).where(
@@ -380,6 +399,7 @@ def delete_task(
     record_dependency_unblock_notification(
         db, user.id, "delete", deleted_task_id, dependent_ids, now
     )
+    save_undo(db, user.id, "delete", deleted_task_id, before)
     db.commit()
     return Response(status_code=204)
 
@@ -403,7 +423,9 @@ def finish_task(
     now = datetime.now(UTC)
     changed = False
     dependent_ids: list[int] = []
-    for candidate in [task, *descendant_tasks(task)]:
+    candidates = [task, *descendant_tasks(task)]
+    before = capture(db, [candidate.id for candidate in candidates])
+    for candidate in candidates:
         if candidate.finished_at is None and candidate.abandoned_by_task_id is None:
             candidate.finished_at = now
             active_blocks = db.scalars(
@@ -423,6 +445,7 @@ def finish_task(
             changed = True
     if changed:
         record_dependency_unblock_notification(db, user.id, "finish", task.id, dependent_ids, now)
+        save_undo(db, user.id, "finish", task.id, before)
         db.commit()
         db.refresh(task)
     return task_read(db, task)
@@ -462,9 +485,11 @@ def abandon_task(
             status_code=409, detail=localized("api.onlyUnfinishedTasksCanBeAbandoned")
         )
     now = datetime.now(UTC)
+    before = capture(db, [task.id, *(child.id for child in descendant_tasks(task))])
     if task.abandoned_at is None:
         task.abandoned_at = now
     deactivate_abandoned_branch(db, task, now)
+    save_undo(db, user.id, "abandon", task.id, before)
     db.commit()
     db.refresh(task)
     return task_read(db, task)
@@ -481,6 +506,24 @@ def restore_task(
     db.commit()
     db.refresh(task)
     return task_read(db, task)
+
+
+@router.post("/{task_id}/undo", status_code=204)
+def undo_task_action(
+    task_id: int,
+    payload: TaskUndo,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_permissions("tasks:write")),
+) -> Response:
+    try:
+        undo(db, user.id, payload.action, task_id)
+    except UndoConflictError as error:
+        db.rollback()
+        raise HTTPException(
+            status_code=409, detail=localized("api.thisCanNoLongerBeUndone")
+        ) from error
+    db.commit()
+    return Response(status_code=204)
 
 
 @router.post("/{task_id}/reopen", response_model=TaskRead)

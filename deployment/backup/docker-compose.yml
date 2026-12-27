@@ -1,0 +1,22 @@
+# Runs on any machine that can reach the Next Task server over SSH. See README, "Daily backup".
+services:
+  next-task-backup:
+    image: ghcr.io/cirillom/next-task:latest
+    container_name: next-task-backup
+    restart: unless-stopped
+    command: ["/app/.venv/bin/python", "-m", "app.backup"]
+    # Files belong to root, so the secrets in the backup stay unreadable to other users.
+    user: root
+    environment:
+      TZ: America/Sao_Paulo
+      # The server to back up, as user@host.
+      NEXT_TASK_BACKUP_SERVER: "${NEXT_TASK_BACKUP_SERVER:?set to user@host}"
+      # How to reach the app container there. Change it for another container name or rootless Docker.
+      NEXT_TASK_BACKUP_COMMAND: "${NEXT_TASK_BACKUP_COMMAND:-}"
+      NEXT_TASK_BACKUP_TIME: "${NEXT_TASK_BACKUP_TIME:-03:00}"
+    volumes:
+      - "${NEXT_TASK_BACKUP_DIR:-./data}:/backup"
+    healthcheck:
+      test: ["CMD", "/app/.venv/bin/python", "-m", "app.backup", "check"]
+      interval: 5m
+      start_period: 5m

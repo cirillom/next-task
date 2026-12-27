@@ -1,15 +1,28 @@
 import json
+import socket
 from collections.abc import Callable
 
 import httpx
 import pytest
+from app.ai_schemas import AIModelRead, GeneratedTask
 from app.database import SessionLocal
-from app.gemini_schemas import GeminiModelRead, GeneratedTask
-from app.models import User
-from app.routes import gemini as gemini_routes
-from app.services.gemini import GeminiServiceError, generate_task_draft, list_gemini_models
+from app.models import AIConnection, User
+from app.routes import ai as ai_routes
+from app.services.ai import AIServiceError, Connection, generate_task_draft, list_models
 from fastapi.testclient import TestClient
 from sqlalchemy import select
+
+
+@pytest.fixture(autouse=True)
+def dns(monkeypatch) -> dict[str, list[str]]:
+    """Names resolve to a public address unless a test says otherwise."""
+    names: dict[str, list[str]] = {}
+
+    def lookup(host, port, *_args):
+        return [(None, None, None, "", (ip, port)) for ip in names.get(host, ["93.184.215.14"])]
+
+    monkeypatch.setattr(socket, "getaddrinfo", lookup)
+    return names
 
 
 def save_key(client: TestClient, key: str = "AIza-test-key-with-enough-characters") -> dict:
@@ -30,17 +43,22 @@ def test_gemini_key_is_encrypted_and_never_returned(
     assert client.get("/api/integrations/gemini").json()["configured"] is False
     status = save_key(client, key)
     assert status == {
+        "provider": "gemini",
+        "name": "Gemini",
+        "active": True,
         "configured": True,
         "masked_key": "••••••••••••",
         "model": "gemini-3.1-flash-lite",
+        "server": None,
     }
     assert key not in json.dumps(status)
 
     with SessionLocal() as db:
         user = db.scalar(select(User).where(User.email == "owner@example.com"))
         assert user is not None
-        assert user.gemini_api_key_encrypted
-        assert key not in user.gemini_api_key_encrypted
+        saved = db.get(AIConnection, (user.id, "gemini"))
+        assert saved is not None and saved.api_key_encrypted
+        assert key not in saved.api_key_encrypted
 
     removed = client.delete("/api/integrations/gemini")
     assert removed.status_code == 200
@@ -90,7 +108,7 @@ def test_google_models_are_filtered_across_pages() -> None:
         )
 
     with httpx.Client(transport=httpx.MockTransport(handler)) as http_client:
-        models = list_gemini_models("secret-key", http_client)
+        models = list_models(Connection("gemini", "secret-key"), http_client)
     assert [(model.id, model.name) for model in models] == [
         ("gemini-2.5-pro", "Gemini 2.5 Pro"),
         ("gemini-3.8-flash", "Gemini 3.8 Flash"),
@@ -110,11 +128,11 @@ def test_selected_model_is_private_and_used_for_drafts(
     save_key(owner)
     save_key(other)
     monkeypatch.setattr(
-        gemini_routes,
-        "list_gemini_models",
+        ai_routes,
+        "list_models",
         lambda _key: [
-            GeminiModelRead(id="gemini-2.5-pro", name="Gemini 2.5 Pro"),
-            GeminiModelRead(id="gemini-3.8-flash", name="Gemini 3.8 Flash"),
+            AIModelRead(id="gemini-2.5-pro", name="Gemini 2.5 Pro"),
+            AIModelRead(id="gemini-3.8-flash", name="Gemini 3.8 Flash"),
         ],
     )
     assert len(owner.get("/api/integrations/gemini/models").json()) == 2
@@ -130,8 +148,8 @@ def test_selected_model_is_private_and_used_for_drafts(
 
     captured: dict = {}
 
-    def fake_generate(_key: str, _context: dict, _text: str, *, model: str) -> GeneratedTask:
-        captured["model"] = model
+    def fake_generate(connection: Connection, _context: dict, _text: str) -> GeneratedTask:
+        captured["model"] = connection.model
         return GeneratedTask(
             title="Draft",
             description=None,
@@ -140,7 +158,7 @@ def test_selected_model_is_private_and_used_for_drafts(
             tag_names=[],
         )
 
-    monkeypatch.setattr(gemini_routes, "generate_task_draft", fake_generate)
+    monkeypatch.setattr(ai_routes, "generate_task_draft", fake_generate)
     draft = owner.post(
         "/api/task-drafts/from-text", json={"text": "Draft something"}
     )
@@ -161,8 +179,8 @@ def test_text_to_task_maps_only_user_tags(
     save_key(client)
     captured: dict = {}
 
-    def fake_generate(api_key: str, context: dict, text: str, *, model: str) -> GeneratedTask:
-        captured.update(api_key=api_key, context=context, text=text, model=model)
+    def fake_generate(connection: Connection, context: dict, text: str) -> GeneratedTask:
+        captured.update(api_key=connection.api_key, context=context, text=text)
         return GeneratedTask(
             title="Ship task drafting",
             description="Add a reviewed **AI draft**.",
@@ -171,7 +189,7 @@ def test_text_to_task_maps_only_user_tags(
             tag_names=["#Backend", "ai", "AI", ""],
         )
 
-    monkeypatch.setattr(gemini_routes, "generate_task_draft", fake_generate)
+    monkeypatch.setattr(ai_routes, "generate_task_draft", fake_generate)
     response = client.post(
         "/api/task-drafts/from-text",
         json={"text": "Have Team Mate ship AI task drafting by Tuesday"},
@@ -208,7 +226,7 @@ def test_text_to_task_does_not_guess_between_duplicate_tag_names(
     save_key(client)
     captured: dict = {}
 
-    def fake_generate(api_key: str, context: dict, text: str, *, model: str) -> GeneratedTask:
+    def fake_generate(connection: Connection, context: dict, text: str) -> GeneratedTask:
         captured.update(context=context)
         return GeneratedTask(
             title="Review report",
@@ -218,7 +236,7 @@ def test_text_to_task_does_not_guess_between_duplicate_tag_names(
             tag_names=["Review", "Review (Work)"],
         )
 
-    monkeypatch.setattr(gemini_routes, "generate_task_draft", fake_generate)
+    monkeypatch.setattr(ai_routes, "generate_task_draft", fake_generate)
     response = client.post("/api/task-drafts/from-text", json={"text": "Review report"})
     assert response.status_code == 200, response.text
     assert response.json()["existing_tag_ids"] == [work_review["id"]]
@@ -243,7 +261,7 @@ def test_text_to_task_includes_tag_parents_and_drops_ancestor_tags(
     save_key(client)
     captured: dict = {}
 
-    def fake_generate(api_key: str, context: dict, text: str, *, model: str) -> GeneratedTask:
+    def fake_generate(connection: Connection, context: dict, text: str) -> GeneratedTask:
         captured.update(context=context)
         return GeneratedTask(
             title="Fix FastAPI endpoint",
@@ -253,7 +271,7 @@ def test_text_to_task_includes_tag_parents_and_drops_ancestor_tags(
             tag_names=["Work", "Backend", "FastAPI", "Urgent"],
         )
 
-    monkeypatch.setattr(gemini_routes, "generate_task_draft", fake_generate)
+    monkeypatch.setattr(ai_routes, "generate_task_draft", fake_generate)
     response = client.post(
         "/api/task-drafts/from-text", json={"text": "Fix urgent FastAPI endpoint"}
     )
@@ -283,7 +301,7 @@ def test_text_to_task_fills_valid_active_parent_task_and_ignores_ineligible_ids(
     captured: dict = {}
     returned_parent_id: int | None = active["id"]
 
-    def fake_generate(api_key: str, context: dict, text: str, *, model: str) -> GeneratedTask:
+    def fake_generate(connection: Connection, context: dict, text: str) -> GeneratedTask:
         captured.update(context=context)
         return GeneratedTask(
             title="Write release notes",
@@ -294,7 +312,7 @@ def test_text_to_task_fills_valid_active_parent_task_and_ignores_ineligible_ids(
             tag_names=[],
         )
 
-    monkeypatch.setattr(gemini_routes, "generate_task_draft", fake_generate)
+    monkeypatch.setattr(ai_routes, "generate_task_draft", fake_generate)
     response = client.post(
         "/api/task-drafts/from-text", json={"text": "Write release notes for Launch v2"}
     )
@@ -387,7 +405,10 @@ def test_gemini_interactions_request_uses_structured_output() -> None:
 
     with httpx.Client(transport=httpx.MockTransport(handler)) as client:
         draft = generate_task_draft(
-            "secret-key", gemini_context(), "Buy groceries", client, model="gemini-2.5-pro"
+            Connection("gemini", "secret-key", model="gemini-2.5-pro"),
+            gemini_context(),
+            "Buy groceries",
+            client,
         )
     assert draft.title == "Buy groceries"
     assert draft.tag_names == ["errands"]
@@ -410,11 +431,248 @@ def test_gemini_request_error_keeps_useful_detail_and_redacts_key() -> None:
 
     with (
         httpx.Client(transport=httpx.MockTransport(handler)) as client,
-        pytest.raises(GeminiServiceError) as caught,
+        pytest.raises(AIServiceError) as caught,
     ):
-        generate_task_draft(api_key, gemini_context(), "Buy groceries", client)
+        generate_task_draft(
+            Connection("gemini", api_key, model="m"), gemini_context(), "Buy groceries", client
+        )
 
     assert caught.value.status_code == 400
     assert "unknown field" in str(caught.value)
     assert api_key not in str(caught.value)
     assert "[redacted]" in str(caught.value)
+
+
+GENERATED = {
+    "title": "Buy groceries",
+    "description": None,
+    "priority": 1,
+    "due_date": "2026-12-28",
+    "parent_task_id": None,
+    "tag_names": [],
+}
+
+
+def draft_with(connection: Connection, status: int, payload: dict, seen: list) -> GeneratedTask:
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(status, content=iter([json.dumps(payload).encode()]))
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        return generate_task_draft(connection, {}, "Buy groceries", client)
+
+
+def test_openai_draft_request_and_refusal() -> None:
+    connection = Connection("openai", "sk-secret", model="gpt-6-luna")
+    seen: list[httpx.Request] = []
+
+    def message(part: dict) -> dict:
+        return {
+            "status": "completed",
+            "output": [{"type": "reasoning"}, {"type": "message", "content": [part]}],
+        }
+
+    text = message({"type": "output_text", "text": json.dumps(GENERATED)})
+    assert draft_with(connection, 200, text, seen).title == "Buy groceries"
+    body = json.loads(seen[0].content)
+    assert str(seen[0].url) == "https://api.openai.com/v1/responses"
+    assert seen[0].headers["authorization"] == "Bearer sk-secret"
+    assert body["text"]["format"]["strict"] is True
+    assert body["store"] is False
+
+    with pytest.raises(AIServiceError) as refused:
+        draft_with(connection, 200, message({"type": "refusal", "refusal": "No"}), seen)
+    assert refused.value.status_code == 422
+    with pytest.raises(AIServiceError):
+        draft_with(connection, 200, {"status": "incomplete", "output": []}, seen)
+
+
+def test_claude_draft_request_and_stop_reasons() -> None:
+    seen: list[httpx.Request] = []
+    done = {
+        "stop_reason": "end_turn",
+        "content": [
+            {"type": "thinking", "thinking": ""},
+            {"type": "text", "text": json.dumps(GENERATED)},
+        ],
+    }
+    connection = Connection("anthropic", "sk-ant-secret", model="claude-opus-5-6")
+    assert draft_with(connection, 200, done, seen).title == "Buy groceries"
+    body = json.loads(seen[0].content)
+    assert seen[0].headers["x-api-key"] == "sk-ant-secret"
+    assert seen[0].headers["anthropic-beta"] == "server-side-fallback-2026-07-01"
+    assert body["fallbacks"] == "default"
+    schema = body["output_config"]["format"]["schema"]
+    # Claude answers 400 to these limits.
+    assert not {"minimum", "maximum", "maxItems"} & {
+        key for field in schema["properties"].values() for key in field
+    }
+
+    draft_with(Connection("anthropic", "k", model="claude-haiku-5-5"), 200, done, seen)
+    assert "fallbacks" not in json.loads(seen[1].content)
+    for reason, status in (
+        ("refusal", 422),
+        ("max_tokens", 502),
+        ("schema_enforcement_failed", 502),
+    ):
+        with pytest.raises(AIServiceError) as stopped:
+            draft_with(connection, 200, {**done, "stop_reason": reason}, seen)
+        assert stopped.value.status_code == status
+
+
+def test_ollama_draft_request_and_string_errors() -> None:
+    connection = Connection("ollama", server="https://ollama.example:8443", model="gemma4:e4b")
+    seen: list[httpx.Request] = []
+    reply = {"message": {"content": json.dumps(GENERATED)}, "done_reason": "stop"}
+    assert draft_with(connection, 200, reply, seen).title == "Buy groceries"
+    # The request goes to the checked address; the name is kept for the certificate and proxy.
+    assert str(seen[0].url) == "https://93.184.215.14:8443/api/chat"
+    assert seen[0].headers["host"] == "ollama.example:8443"
+    assert seen[0].extensions["sni_hostname"] == "ollama.example"
+    assert "authorization" not in seen[0].headers
+    assert json.loads(seen[0].content)["options"]["num_ctx"] >= 16_384
+
+    with pytest.raises(AIServiceError, match="not found"):
+        draft_with(connection, 404, {"error": "model not found"}, seen)
+    invalid = {"message": {"content": json.dumps({**GENERATED, "priority": 9})}}
+    with pytest.raises(AIServiceError):
+        draft_with(connection, 200, invalid, seen)
+
+
+@pytest.mark.parametrize(
+    ("provider", "payload", "expected"),
+    [
+        (
+            "openai",
+            {"data": [{"id": name} for name in ("gpt-6.3-astra", "gpt-4", "gpt-audio", "sora-2")]},
+            ["gpt-6.3-astra"],
+        ),
+        (
+            "anthropic",
+            {
+                "data": [
+                    {
+                        "id": "claude-opus-5-6",
+                        "capabilities": {"structured_outputs": {"supported": True}},
+                    },
+                    {"id": "claude-old", "capabilities": None},
+                ]
+            },
+            ["claude-opus-5-6"],
+        ),
+        (
+            "ollama",
+            {
+                "models": [
+                    {"name": "big", "size": 9, "capabilities": ["completion"]},
+                    {"name": "small", "size": 3, "capabilities": ["completion"]},
+                    {"name": "embed", "size": 1, "capabilities": ["embedding"]},
+                ]
+            },
+            ["small", "big"],
+        ),
+    ],
+)
+def test_model_lists_keep_only_usable_models(provider, payload, expected) -> None:
+    transport = httpx.MockTransport(
+        lambda _request: httpx.Response(200, content=iter([json.dumps(payload).encode()]))
+    )
+    with httpx.Client(transport=transport) as client:
+        models = list_models(Connection(provider, "key", "https://ollama.example"), client)
+    assert [model.id for model in models] == expected
+
+
+@pytest.mark.parametrize(
+    "addresses",
+    [
+        ["127.0.0.1"],
+        ["10.0.0.5"],
+        ["172.17.0.1"],
+        ["192.168.1.20"],
+        ["100.64.0.1"],
+        ["169.254.169.254"],
+        ["0.0.0.0"],
+        ["224.0.0.1"],
+        ["93.184.215.14", "10.0.0.5"],
+        [],
+    ],
+)
+def test_ollama_never_contacts_private_addresses(dns, addresses) -> None:
+    dns["ollama.example"] = addresses
+    seen: list[httpx.Request] = []
+    connection = Connection("ollama", "key", "https://ollama.example", "m")
+    with pytest.raises(AIServiceError) as refused:
+        draft_with(connection, 200, {}, seen)
+    assert refused.value.status_code == 422
+    assert seen == []
+
+
+def test_ollama_replies_are_limited_and_redirects_ignored(monkeypatch) -> None:
+    connection = Connection("ollama", "key", "https://ollama.example", "m")
+    monkeypatch.setattr("app.services.ai.OLLAMA_REPLY_BYTES", 10)
+    with pytest.raises(AIServiceError):
+        draft_with(connection, 200, {"message": "x" * 50}, [])
+    seen: list[httpx.Request] = []
+    with pytest.raises(AIServiceError):
+        draft_with(connection, 302, {}, seen)
+    assert len(seen) == 1
+
+
+def test_each_user_saves_their_own_ollama_server(
+    logged_in_client: Callable[[str], TestClient], monkeypatch
+) -> None:
+    client = logged_in_client("owner@example.com")
+    contacted: list[tuple[str, str]] = []
+
+    def fake_models(connection: Connection) -> list[AIModelRead]:
+        contacted.append((connection.server, connection.api_key))
+        return [AIModelRead(id="gemma4:e4b", name="gemma4:e4b")]
+
+    monkeypatch.setattr(ai_routes, "list_models", fake_models)
+    path = "/api/integrations/ollama"
+    for bad in ("http://ollama.example", "https://u:p@ollama.example", "ollama", "file:///x", None):
+        assert client.put(path, json={"server": bad}).status_code == 422
+    assert client.put(path, json={"server": "https://a.example", "api_key": "é"}).status_code == 422
+    assert contacted == []
+
+    saved = client.put(path, json={"server": " https://a.example/ ", "api_key": "short"}).json()
+    assert (saved["active"], saved["server"], saved["model"]) == (
+        True,
+        "https://a.example",
+        "gemma4:e4b",
+    )
+    assert saved["masked_key"] and "short" not in json.dumps(saved)
+    client.put(path, json={"server": "https://a.example", "api_key": ""})
+    client.put(path, json={"server": "https://b.example", "api_key": ""})
+    # A saved key stays with its server and is never sent to another one.
+    assert contacted == [
+        ("https://a.example", "short"),
+        ("https://a.example", "short"),
+        ("https://b.example", ""),
+    ]
+    other = logged_in_client("other@example.com")
+    assert other.get(path).json()["server"] is None
+
+
+def test_switching_and_removing_providers(
+    logged_in_client: Callable[[str], TestClient],
+) -> None:
+    client = logged_in_client("owner@example.com")
+
+    def active() -> list[str]:
+        return [
+            item["provider"] for item in client.get("/api/integrations").json() if item["active"]
+        ]
+
+    save_key(client)
+    key = {"api_key": "sk-ant-test-key-with-enough-characters"}
+    assert client.put("/api/integrations/anthropic", json=key).status_code == 200
+    assert active() == ["anthropic"]
+    assert client.post("/api/integrations/openai/activate").status_code == 409
+    assert client.post("/api/integrations/gemini/activate").status_code == 200
+    assert active() == ["gemini"]
+    client.delete("/api/integrations/gemini")
+    assert active() == ["anthropic"]
+    client.delete("/api/integrations/anthropic")
+    assert active() == []
+    assert client.put("/api/integrations/unknown", json=key).status_code == 422

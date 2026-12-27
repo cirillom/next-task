@@ -1,6 +1,8 @@
 from collections.abc import Callable
 
+from app.database import engine
 from fastapi.testclient import TestClient
+from sqlalchemy import event
 
 
 def make_task(
@@ -188,3 +190,39 @@ def test_ranking_handles_a_subtask_blocked_by_its_parent(
         child["id"],
         unrelated["id"],
     ]
+
+
+def test_task_list_query_count_does_not_grow_with_tasks(
+    logged_in_client: Callable[[str], TestClient],
+) -> None:
+    client = logged_in_client("owner@example.com")
+    work = client.post("/api/tags", json={"name": "Work"}).json()
+    review = client.post("/api/tags", json={"name": "Review", "parent_tag_id": work["id"]}).json()
+
+    def add_family(index: int) -> None:
+        parent = make_task(client, f"Parent {index}", priority=3)
+        child = make_task(client, f"Child {index}", 1, parent_task_id=parent["id"])
+        blocker = make_task(client, f"Blocker {index}", priority=1)
+        client.patch(f"/api/tasks/{child['id']}", json={"tag_ids": [review["id"]]})
+        client.post(f"/api/tasks/{child['id']}/block", json={"blocking_task_id": blocker["id"]})
+
+    def count_queries() -> int:
+        statements: list[str] = []
+
+        def record(_conn, _cursor, statement, *_args) -> None:
+            statements.append(statement)
+
+        event.listen(engine, "before_cursor_execute", record)
+        try:
+            assert client.get("/api/tasks").status_code == 200
+        finally:
+            event.remove(engine, "before_cursor_execute", record)
+        return len(statements)
+
+    add_family(0)
+    before = count_queries()
+    for index in range(1, 5):
+        add_family(index)
+    assert count_queries() == before
+    child = next(task for task in client.get("/api/tasks").json() if task["title"] == "Child 0")
+    assert [tag["name"] for tag in child["inherited_tags"]] == ["Work"]

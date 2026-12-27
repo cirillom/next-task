@@ -84,6 +84,29 @@ def ancestor_ids(db: Session, tag_ids: list[int] | set[int]) -> set[int]:
     return set(db.scalars(select(ancestors.c.tag_id)).all())
 
 
+def tag_graph(db: Session, user_id: int) -> tuple[dict[int, Tag], dict[int, set[int]]]:
+    """Return the user's tags and every tag's ancestors, for work on many tasks at once."""
+    tags = {tag.id: tag for tag in db.scalars(select(Tag).where(Tag.user_id == user_id))}
+    parents: dict[int, set[int]] = defaultdict(set)
+    for child_id, parent_id in db.execute(
+        select(TagRelationship.child_tag_id, TagRelationship.parent_tag_id)
+        .join(Tag, Tag.id == TagRelationship.child_tag_id)
+        .where(Tag.user_id == user_id)
+    ):
+        parents[child_id].add(parent_id)
+    ancestors: dict[int, set[int]] = {}
+    for tag_id in tags:
+        found: set[int] = set()
+        pending = list(parents[tag_id])
+        while pending:
+            parent_id = pending.pop()
+            if parent_id not in found:
+                found.add(parent_id)
+                pending.extend(parents[parent_id])
+        ancestors[tag_id] = found
+    return tags, ancestors
+
+
 def descendant_ids(db: Session, tag_id: int) -> set[int]:
     descendants = (
         select(TagRelationship.child_tag_id.label("tag_id"))

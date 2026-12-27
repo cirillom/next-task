@@ -71,7 +71,7 @@
         {#if error}<p class="error" role="alert">{$text(error)}</p>{/if}
         {#if notice}<p class="notice" role="status">{$text(notice)}</p>{/if}
         <AppButton type="submit" variant="primary" disabled={busy}>
-          {busy ? (reset ? $t('ui.geminiSettings.saving') : $t('ui.accountSettings.sending')) : (reset ? $t('ui.passwordRecovery.resetPassword') : $t('ui.passwordRecovery.sendResetLink'))}
+          {busy ? (reset ? $t('ui.aiSettings.saving') : $t('ui.accountSettings.sending')) : (reset ? $t('ui.passwordRecovery.resetPassword') : $t('ui.passwordRecovery.sendResetLink'))}
         </AppButton>
       </form>
     {/if}

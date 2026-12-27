@@ -1,4 +1,5 @@
 from datetime import date
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -9,28 +10,41 @@ class StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-class GeminiSettingsRead(StrictModel):
+ProviderId = Literal["gemini", "openai", "anthropic", "ollama"]
+
+
+class AISettingsRead(StrictModel):
+    provider: ProviderId
+    name: str
+    active: bool
     configured: bool
     masked_key: str | None
-    model: str
+    model: str | None
+    server: str | None
 
 
-class GeminiKeyUpdate(StrictModel):
-    api_key: str = Field(min_length=20, max_length=512)
+class AIConnectionUpdate(StrictModel):
+    api_key: str | None = Field(default=None, max_length=512)
+    server: str | None = Field(default=None, max_length=500)
 
     @field_validator("api_key", mode="before")
     @classmethod
-    def clean_api_key(cls, value: str) -> str:
-        return value.strip() if isinstance(value, str) else value
+    def clean_api_key(cls, value: str | None) -> str | None:
+        if not isinstance(value, str):
+            return value
+        cleaned = value.strip()
+        if not (cleaned.isascii() and cleaned.isprintable()):
+            raise ValueError(localized("api.enterAnApiKey"))
+        return cleaned
 
 
-class GeminiModelRead(StrictModel):
+class AIModelRead(StrictModel):
     id: str
     name: str
 
 
-class GeminiModelUpdate(StrictModel):
-    model: str = Field(min_length=1, max_length=100, pattern=r"^gemini-[a-z0-9.-]+$")
+class AIModelUpdate(StrictModel):
+    model: str = Field(min_length=1, max_length=200)
 
 
 class TextToTaskRequest(StrictModel):

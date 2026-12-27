@@ -3,7 +3,7 @@
   import { createEventDispatcher, onMount } from 'svelte';
   import { dialog, confirmClose } from '../keyboard';
   import { api } from '../api/client';
-  import { geminiApi, type TextToTaskDraft } from '../api/gemini';
+  import { aiApi, type TextToTaskDraft } from '../api/ai';
   import type { Task, TaskInput } from '../api/types';
   import TaskForm from './TaskForm.svelte';
   import AppButton from './AppButton.svelte';
@@ -12,7 +12,7 @@
   const dispatch = createEventDispatcher<{ close: void; saved: Task }>();
 
   type Stage = 'capture' | 'review';
-  type ReviewSource = 'expand' | 'gemini';
+  type ReviewSource = 'expand' | 'ai';
 
   let form: TaskForm;
   let dismissing = false;
@@ -37,13 +37,13 @@
   let proposal: TextToTaskDraft | null = null;
   let busy = false;
   let error: Message = '';
-  let geminiConfigured = false;
+  let aiConfigured = false;
 
   onMount(async () => {
     try {
-      geminiConfigured = (await geminiApi.settings()).configured;
+      aiConfigured = (await aiApi.settings()).some((provider) => provider.active);
     } catch {
-      geminiConfigured = false;
+      aiConfigured = false;
     }
   });
 
@@ -96,8 +96,8 @@
     busy = true;
     error = '';
     try {
-      proposal = await geminiApi.taskDraft(captureText);
-      reviewSource = 'gemini';
+      proposal = await aiApi.taskDraft(captureText);
+      reviewSource = 'ai';
       stage = 'review';
     } catch (reason) {
       error = errorMessage(reason, 'ui.quickCapture.couldNotTurnThisTextIntoATask');
@@ -153,7 +153,7 @@
   <div use:dialog={{close: () => {void close();}, submit: primaryAction, save: saveShortcut, busy: busy || dismissing, navigate: (next) => {void close(next);}}} class:expanded={stage === 'review'} class="task-editor quick-capture-modal" role="dialog" aria-modal="true" aria-labelledby="quick-capture-title">
     <header class="editor-header">
       <div>
-        <p class="eyebrow">{stage === 'capture' ? $t('ui.quickCapture.quickCapture') : reviewSource === 'gemini' ? $t('ui.quickCapture.reviewGeminiSuggestion') : $t('ui.quickCapture.taskDetails')}</p>
+        <p class="eyebrow">{stage === 'capture' ? $t('ui.quickCapture.quickCapture') : reviewSource === 'ai' ? $t('ui.quickCapture.reviewAiSuggestion') : $t('ui.quickCapture.taskDetails')}</p>
         <h1 id="quick-capture-title">{$t('ui.app.newTask')}</h1>
       </div>
       <button class="icon-button" aria-label={$t('ui.blockTaskModal.close')} title={$t('ui.blockTaskModal.close')} on:click={() => close()}>×</button>
@@ -176,9 +176,9 @@
         <footer class="capture-actions">
           <AppButton disabled={busy || dismissing} on:click={cancel}>{$t('ui.blockTaskModal.cancel')}</AppButton>
           <AppButton disabled={busy || !captureText.trim()} on:click={createDraft}>
-            <span aria-hidden="true">✎</span> {busy ? $t('ui.geminiSettings.saving') : $t('ui.quickCapture.draftTask')}
+            <span aria-hidden="true">✎</span> {busy ? $t('ui.aiSettings.saving') : $t('ui.quickCapture.draftTask')}
           </AppButton>
-          {#if geminiConfigured}
+          {#if aiConfigured}
             <AppButton disabled={busy || !captureText.trim()} on:click={generate}>
               <span aria-hidden="true">✨</span> {busy ? $t('ui.quickCapture.drafting') : $t('ui.quickCapture.textToTask')}
             </AppButton>
@@ -189,8 +189,8 @@
         </footer>
       </div>
     {:else if proposal}
-      {#if reviewSource === 'gemini'}
-        <p class="notice">{@html $rich('ui.quickCapture.geminiReview', {model: proposal.model})}</p>
+      {#if reviewSource === 'ai'}
+        <p class="notice">{@html $rich('ui.quickCapture.aiReview', {model: proposal.model})}</p>
       {/if}
       <TaskForm
         bind:this={form}

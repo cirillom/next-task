@@ -3,6 +3,7 @@
   import { onMount, setContext, tick } from 'svelte';
   import { hasDialog, isSaveKey, isTyping, isModified, navigateFromDialogs, submitEditor } from './lib/keyboard';
   import KeyboardHelp from './lib/components/KeyboardHelp.svelte';
+  import UndoToast from './lib/components/UndoToast.svelte';
   import { ApiError, api } from './lib/api/client';
   import type { NextScope, User } from './lib/api/types';
   import AppButton from './lib/components/AppButton.svelte';
@@ -69,6 +70,7 @@
   let quickCaptureOpen = false;
   let draftCount = 0;
   let refreshKey = 0;
+  let undoVersion = 0;
   let focusTaskVersion = 0;
   let focusScope: NextScope = { include_tag_ids: [], exclude_tag_ids: [], tag_match: 'all' };
   let accountView: 'verify-email' | 'forgot-password' | 'reset-password' | 'accept-invite' | null = null;
@@ -342,6 +344,7 @@
   {#key editorTaskId}
     <TaskEditor
       taskId={editorTaskId}
+      {undoVersion}
       initialBlockerTitle={editorBlockerTitle}
       on:close={() => (editorTaskId = null)}
       on:changed={taskEditorChanged}
@@ -351,6 +354,8 @@
     />
   {/key}
 {/if}
+
+{#if user}<UndoToast on:undone={() => { undoVersion += 1; taskEditorChanged(); }} />{/if}
 
 {#if shortcutHelpOpen}<KeyboardHelp on:close={() => (shortcutHelpOpen = false)} />{/if}
 
