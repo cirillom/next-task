@@ -28,6 +28,7 @@ from app.services.ai import (
 )
 from app.services.credentials import CredentialError, decrypt_credential, encrypt_credential
 from app.services.tags import ancestor_ids, tag_display_names
+from app.services.task_prompt import personal_priority
 
 router = APIRouter(tags=["ai"])
 
@@ -261,6 +262,9 @@ def text_to_task(
         elif name.casefold() not in tags_by_name:
             new_tag_names.append(name[:120])
 
+    priorities = list(
+        db.scalars(select(Task.priority).where(Task.user_id == user.id, Task.priority > 0))
+    )
     ancestors = ancestor_ids(db, existing_tag_ids)
     existing_tag_ids = [tag_id for tag_id in existing_tag_ids if tag_id not in ancestors]
     valid_parent_ids = {item.id for item in tasks}
@@ -271,7 +275,7 @@ def text_to_task(
     return TextToTaskDraft(
         title=generated.title.strip(),
         description=generated.description.strip() if generated.description else None,
-        priority=generated.priority,
+        priority=personal_priority(generated.priority, priorities),
         due_date=generated.due_date,
         parent_task_id=parent_task_id,
         existing_tag_ids=existing_tag_ids,

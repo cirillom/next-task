@@ -565,6 +565,10 @@ language in Quick Capture, choose **Text to task**, and review an editable task 
 anything is created. The review includes title, Markdown description, priority,
 due date, existing tags, and suggested new tags.
 
+The suggested priority follows each user's own scale. The model only judges how urgent the text
+sounds; Next Task then picks a number from the priorities that user has set before. A task with
+no urgency gets their typical priority. Until they have ten tasks, suggestions go from 1 to 5.
+
 Quick Capture can also save text as a draft. Drafts are full task records that can keep
 due date, hierarchy, tags, and other task metadata while remaining on
 the dedicated **Drafts** page. **Save draft** keeps priority 0; **Save as task** assigns a

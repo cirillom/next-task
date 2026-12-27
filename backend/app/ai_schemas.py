@@ -62,7 +62,9 @@ class TextToTaskRequest(StrictModel):
 class GeneratedTask(StrictModel):
     title: str = Field(min_length=1, max_length=500)
     description: str | None = Field(default=None, max_length=20_000)
+    urgency_words: str | None = None
     priority: int = Field(ge=1, le=5)
+    date_words: str | None = None
     due_date: date | None
     parent_task_id: int | None = None
     tag_names: list[str] = Field(max_length=12)
