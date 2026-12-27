@@ -44,7 +44,7 @@
       {#if conflict}<p class="error" role="alert">{$t('ui.focus.thisScopeChangedOnAnotherDeviceCloseAnd')}</p>{/if}
       <div class="scope-editor-actions">
         <AppButton disabled={saving} on:click={() => dispatch('close')}>{$t('ui.blockTaskModal.cancel')}</AppButton>
-        <AppButton variant="primary" disabled={saving || conflict} on:click={() => dispatch('save')}>{saving ? $t('ui.geminiSettings.saving') : $t('ui.focus.saveScope')}</AppButton>
+        <AppButton variant="primary" disabled={saving || conflict} on:click={() => dispatch('save')}>{saving ? $t('ui.aiSettings.saving') : $t('ui.focus.saveScope')}</AppButton>
       </div>
     </div>
   {/if}

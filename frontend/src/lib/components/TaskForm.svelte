@@ -27,9 +27,9 @@
   export let busy = false;
   export let error: Message = '';
   export let submitLabel = 'ui.taskForm.saveTask';
-  export let busyLabel = 'ui.geminiSettings.saving';
+  export let busyLabel = 'ui.aiSettings.saving';
   export let draftSubmitLabel = '';
-  export let draftBusyLabel = 'ui.geminiSettings.saving';
+  export let draftBusyLabel = 'ui.aiSettings.saving';
   export let cancelLabel = 'ui.blockTaskModal.cancel';
 
   const dispatch = createEventDispatcher<{

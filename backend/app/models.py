@@ -37,8 +37,7 @@ class User(Base):
     language: Mapped[str] = mapped_column(
         String(16), nullable=False, default="en", server_default="en"
     )
-    gemini_api_key_encrypted: Mapped[str | None] = mapped_column(Text)
-    gemini_model: Mapped[str | None] = mapped_column(String(100))
+    ai_provider: Mapped[str | None] = mapped_column(String(20))
     scoring_formula: Mapped[str | None] = mapped_column(Text)
     notification_timezone: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(
@@ -51,6 +50,18 @@ class User(Base):
     email_verification: Mapped[EmailVerification | None] = relationship(
         back_populates="user", cascade="all, delete-orphan", uselist=False
     )
+
+
+class AIConnection(Base):
+    __tablename__ = "ai_connections"
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    provider: Mapped[str] = mapped_column(String(20), primary_key=True)
+    api_key_encrypted: Mapped[str | None] = mapped_column(Text)
+    server: Mapped[str | None] = mapped_column(String(500))
+    model: Mapped[str | None] = mapped_column(String(200))
 
 
 class UserSession(Base):

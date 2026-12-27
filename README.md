@@ -519,10 +519,11 @@ The status-to-tag and workspace-removal migrations are one-way; restore a SQLite
 backup if either needs to be undone.
 Never replace migrations with `Base.metadata.create_all()` in production.
 
-## Gemini text to task
+## AI text to task
 
-Each user can add a personal Gemini API key in **Settings -> Gemini text to task**.
-Users can select **+ New task**, enter natural
+Each user can connect Gemini, OpenAI, Claude or an Ollama server in **Settings -> Text to
+task**, and switch between the connected ones. Each starts on its simplest model (for Ollama,
+the smallest installed); another can be chosen there. Users can select **+ New task**, enter natural
 language in Quick Capture, choose **Text to task**, and review an editable task before
 anything is created. The review includes title, Markdown description, priority,
 due date, existing tags, and suggested new tags.
@@ -533,9 +534,9 @@ the dedicated **Drafts** page. **Save draft** keeps priority 0; **Save as task**
 normal priority. Drafts are excluded from normal task lists, Next, and Pomodoro
 until activated.
 
-Drafting sends the entered text plus the user's tag
-names to Gemini. The personal API key is encrypted in SQLite and is never returned to
-the browser after it is saved. Server-side encryption requires a stable value of at least
+Drafting sends the entered text, the user's tag names and the titles of their open tasks to
+the provider in use. API keys are personal, encrypted in SQLite and never returned to
+the browser after they are saved. Server-side encryption requires a stable value of at least
 32 characters:
 
 ```dotenv
@@ -543,11 +544,22 @@ NEXT_TASK_CREDENTIAL_SECRET=<random value kept outside Git>
 ```
 
 Set it before the first API key is saved and keep it unchanged across deployments. If
-it is lost or replaced, users must save their Gemini keys again.
-Each user can choose a text model in Settings from the models Google lists for their
-key. The selected model is saved per user and used for future drafts. Replacing or
-removing the key resets the selection. The default is `gemini-3.1-flash-lite`.
-`NEXT_TASK_GEMINI_MODEL` overrides the server default until a user chooses a model.
+it is lost or replaced, users must save their API keys again.
+
+Each user can choose a model in Settings from the text models their provider lists.
+Replacing or removing a key resets the selection. `NEXT_TASK_GEMINI_MODEL` overrides the
+default Gemini model until a user chooses one. For recent Claude models, a request that Claude
+declines is retried on another Claude model through Anthropic's `fallbacks` option.
+
+Ollama is offered only when the operator lists the servers that users may choose from, because
+Next Task contacts them from its own network:
+
+```dotenv
+NEXT_TASK_OLLAMA_SERVERS=http://ollama:11434,http://192.168.1.20:11434
+```
+
+Local models can take minutes to load, so raise the read timeout of any reverse proxy in front
+of Next Task above its usual 60 seconds.
 
 ## Tags
 
@@ -622,10 +634,10 @@ there is no default permission grant, wildcard, or account-management scope.
 | `pomodoro:read`, `pomodoro:write` | Timer settings and session state, including pinned task and scope IDs | Change settings, scope and pinned task; start, skip, dismiss or end a session |
 | `notifications:read`, `notifications:write` | Notifications, including task titles, and device subscription metadata | Set timezone, manage subscriptions, send test notifications and mark read |
 | `settings:read`, `settings:write` | Scoring formula | Change scoring formula |
-| `gemini:read`, `gemini:write` | Masked integration status and available models | Generate task drafts using the configured Gemini key; also requires `tasks:read` and `tags:read` |
+| `gemini:read`, `gemini:write` | Masked status and available models of every AI provider | Generate task drafts using the AI provider in use; also requires `tasks:read` and `tags:read` |
 
 Reference search and batch resolution require both `tasks:read` and `tags:read`,
-including the read-only `POST /api/references/resolve` endpoint. Gemini key/model
+including the read-only `POST /api/references/resolve` endpoint. AI provider key/model
 management and account email/password/language changes require a browser session.
 
 For example, in Nushell, with the token already set in your environment:

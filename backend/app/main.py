@@ -17,9 +17,9 @@ from app.mcp.server import create_mcp_server
 from app.phonebox import app as phonebox_api
 from app.routes import (
     access_tokens,
+    ai,
     auth,
     drafts,
-    gemini,
     invitations,
     notifications,
     password_recovery,
@@ -123,7 +123,7 @@ app.include_router(auth.router)
 app.include_router(access_tokens.router)
 app.include_router(invitations.router)
 app.include_router(password_recovery.router)
-app.include_router(gemini.router)
+app.include_router(ai.router)
 app.include_router(pomodoro.router)
 app.include_router(notifications.router)
 app.include_router(references.router)

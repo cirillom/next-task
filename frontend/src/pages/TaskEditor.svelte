@@ -374,7 +374,7 @@
         {busy}
         {error}
         submitLabel={isDraft ? $t('ui.taskEditor.saveAsTask') : taskId ? $t('ui.taskForm.saveTask') : $t('ui.quickCapture.createTask')}
-        busyLabel={isDraft ? $t('ui.geminiSettings.saving') : taskId ? $t('ui.geminiSettings.saving') : $t('ui.quickCapture.creating')}
+        busyLabel={isDraft ? $t('ui.aiSettings.saving') : taskId ? $t('ui.aiSettings.saving') : $t('ui.quickCapture.creating')}
         draftSubmitLabel={isDraft ? $t('ui.quickCapture.saveDraft') : ''}
         on:cancel={cancel}
         on:openTask={(event) => dispatch('openTask', event.detail)}

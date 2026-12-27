@@ -8,9 +8,9 @@ Do not move these folders for organization alone: the Dockerfile, CI, Alembic an
 | --- | --- |
 | `main.py`, `config.py`, `database.py` | App setup, settings, database session |
 | `models.py`, `pomodoro_models.py` | SQLAlchemy tables |
-| `schemas.py`, `gemini_schemas.py`, `pomodoro_schemas.py` | API request and response shapes |
+| `schemas.py`, `ai_schemas.py`, `pomodoro_schemas.py` | API request and response shapes |
 | `routes/` | HTTP endpoints, one file per area |
-| `services/` | Logic shared by routes: scoring, tasks, tags, mail, notifications, Gemini |
+| `services/` | Logic shared by routes: scoring, tasks, tags, mail, notifications, AI providers |
 | `auth/` | Permissions, rate limits, password and session security |
 | `mcp/` | MCP server and its OAuth provider |
 | `notifier.py` | Notification worker, run as a second container |

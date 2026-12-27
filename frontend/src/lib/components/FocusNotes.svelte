@@ -19,7 +19,7 @@
     <strong>{$t('ui.focus.workingNotes')}</strong>
     {#if saveState !== 'idle'}
       <span class:error-state={saveState === 'error'} class="save-state" aria-live="polite">
-        {saveState === 'saving' ? $t('ui.geminiSettings.saving') : saveState === 'saved' ? $t('ui.focus.saved') : $t('ui.focus.saveFailed')}
+        {saveState === 'saving' ? $t('ui.aiSettings.saving') : saveState === 'saved' ? $t('ui.focus.saved') : $t('ui.focus.saveFailed')}
       </span>
     {/if}
   </div>
