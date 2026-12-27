@@ -102,6 +102,7 @@
   "api.taskIsAlreadyBlocked": "Task is already blocked",
   "api.taskIsAlreadyBlockedByThisTask": "Task is already blocked by this task",
   "api.taskIsNotBlocked": "Task is not blocked",
+  "api.thisCanNoLongerBeUndone": "This can no longer be undone because something changed since",
   "api.taskMustBelongToTheUser": "Task must belong to the user",
   "api.taskNotFound": "Task not found",
   "api.testNotificationSent": "Test notification sent",
@@ -693,7 +694,6 @@
   "ui.taskEditor.couldNotSaveTask": "Could not save task",
   "ui.taskEditor.couldNotUpdateChildTask": "Could not update child task",
   "ui.taskEditor.deleteTask": "Delete task",
-  "ui.taskEditor.deleteThisCannotBeUndone": "Delete “{value1}”? This cannot be undone.",
   "ui.taskEditor.loadingEditor": "Loading editor…",
   "ui.taskEditor.moveFromItsCurrentParentTo": "Move “{value1}” from its current parent to “{value2}”?",
   "ui.taskEditor.saveAsTask": "Save as task",
@@ -838,5 +838,10 @@
   "widget.doneNext": "Done & next",
   "widget.enableSound": "Enable sound",
   "widget.soundUnavailable": "Sound is unavailable in this browser.",
-  "widget.alarm": "Alarm"
+  "widget.alarm": "Alarm",
+  "ui.undoToast.finished": "Finished “{title}”",
+  "ui.undoToast.abandoned": "Abandoned “{title}”",
+  "ui.undoToast.deleted": "Deleted “{title}”",
+  "ui.undoToast.undo": "Undo",
+  "ui.undoToast.couldNotUndo": "Could not undo"
 }

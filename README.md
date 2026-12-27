@@ -549,6 +549,13 @@ The status-to-tag and workspace-removal migrations are one-way; restore a SQLite
 backup if either needs to be undone.
 Never replace migrations with `Base.metadata.create_all()` in production.
 
+## Undo
+
+After a task is finished, abandoned or deleted, a message offers **Undo** for ten seconds. It
+restores the task exactly, including its subtasks, tags, blockers and the tasks it was
+blocking. Next Task keeps only each user's latest such action, for at most ten minutes, and
+refuses to undo it if any of those tasks changed in the meantime.
+
 ## AI text to task
 
 Each user can connect Gemini, OpenAI, Claude or an Ollama server in **Settings -> Text to

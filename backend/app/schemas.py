@@ -243,6 +243,10 @@ class BlockCreate(ApiModel):
         return self
 
 
+class TaskUndo(ApiModel):
+    action: Literal["finish", "abandon", "delete"]
+
+
 class BlockReblock(ApiModel):
     unblocked_at: UtcDateTime | None = None
 

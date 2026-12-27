@@ -296,6 +296,22 @@ class PushSubscription(Base):
     )
 
 
+class UndoSnapshot(Base):
+    """The user's latest undoable action. Kept for minutes, never as history."""
+
+    __tablename__ = "undo_snapshots"
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    action: Mapped[str] = mapped_column(String(20), nullable=False)
+    # Not a foreign key: a deleted task has no row to point to.
+    task_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    before_json: Mapped[str] = mapped_column(Text, nullable=False)
+    after_json: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
 class Notification(Base):
     __tablename__ = "notifications"
     __table_args__ = (

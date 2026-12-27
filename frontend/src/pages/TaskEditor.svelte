@@ -15,6 +15,7 @@
   export let initialTitle = '';
   export let initialParentTaskId = 0;
   export let initialBlockerTitle = '';
+  export let undoVersion = 0;
   const dispatch = createEventDispatcher<{
     close: void;
     saved: Task;
@@ -119,10 +120,10 @@
   }
 
   async function remove() {
-    if (!task || !window.confirm($t('ui.taskEditor.deleteThisCannotBeUndone', { value1: task.title }))) return;
+    if (!task) return;
     busy = true;
     try {
-      await api.deleteTask(task.id);
+      await api.deleteTask(task.id, task.title);
       dispatch('deleted', task.id);
     } catch (reason) {
       error = errorMessage(reason, 'ui.taskEditor.couldNotDeleteTask');
@@ -234,6 +235,13 @@
       dispatch('changed', task);
     }
     await form?.refreshRelatedTasks();
+  }
+
+  // An undo elsewhere may have changed this task; reload it without touching unsaved edits.
+  let seenUndoVersion = undoVersion;
+  $: if (undoVersion !== seenUndoVersion) {
+    seenUndoVersion = undoVersion;
+    void refreshTask().catch((reason) => (error = errorMessage(reason, 'ui.taskEditor.couldNotLoadTask')));
   }
 
   async function attachChild(child: TaskSummary) {

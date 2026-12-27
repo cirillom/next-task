@@ -133,6 +133,27 @@ try {
   // Saved account language overrides the explicit pre-login selection.
   assert.equal(await evaluate('document.documentElement.lang'), 'en');
   assert.match(await evaluate('document.body.innerText'), /Meet your next task/);
+  // Finish and delete can both be undone from the message they show.
+  const undoTaskId = await evaluate(`fetch('/api/tasks',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:'Undo me',priority:5})}).then(r=>r.json()).then(t=>t.id)`);
+  const undoCard = `Array.from(document.querySelectorAll('.task-card')).find(card=>card.textContent.includes('Undo me'))`;
+  await navigate('/tasks');
+  await wait(`!!${undoCard}`);
+  await evaluate(`${undoCard}.querySelector('.finish-action').click()`);
+  await wait(`document.querySelector('.undo-button') !== null`);
+  await wait(`fetch('/api/tasks/${undoTaskId}').then(r=>r.json()).then(t=>t.finished_at!==null)`);
+  await evaluate(`document.querySelector('.undo-button').click()`);
+  await wait(`document.querySelector('.undo-toast') === null && !!${undoCard}`);
+  assert.equal(await evaluate(`fetch('/api/tasks/${undoTaskId}').then(r=>r.json()).then(t=>t.finished_at)`), null);
+  await evaluate(`${undoCard}.querySelector('.card-title').click()`);
+  await wait(`document.querySelector('.task-editor [aria-label="Delete task"]') !== null`);
+  await evaluate(`document.querySelector('.task-editor [aria-label="Delete task"]').click()`);
+  await wait(`document.querySelector('.task-editor') === null && document.querySelector('.undo-button') !== null`);
+  assert.equal(await evaluate(`fetch('/api/tasks/${undoTaskId}').then(r=>r.status)`), 404);
+  await evaluate(`document.querySelector('.undo-button').click()`);
+  await wait(`document.querySelector('.undo-toast') === null && !!${undoCard}`);
+  assert.equal(await evaluate(`fetch('/api/tasks/${undoTaskId}',{method:'DELETE'}).then(r=>r.status)`), 204);
+  await navigate('/next');
+  await wait(`document.querySelector('.recommended-card') !== null`);
   await send('Emulation.setDeviceMetricsOverride',{width:1280,height:900,deviceScaleFactor:1,mobile:false},sessionId);
   const contentLeft = await evaluate(`document.querySelector('.content').getBoundingClientRect().left`);
   await evaluate(`document.querySelector('.sidebar-toggle').focus()`);

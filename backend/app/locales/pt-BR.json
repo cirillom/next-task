@@ -102,6 +102,7 @@
   "api.taskIsAlreadyBlocked": "A tarefa já está bloqueada",
   "api.taskIsAlreadyBlockedByThisTask": "A tarefa já está bloqueada por esta tarefa",
   "api.taskIsNotBlocked": "A tarefa não está bloqueada",
+  "api.thisCanNoLongerBeUndone": "Não é mais possível desfazer, pois algo mudou desde então",
   "api.taskMustBelongToTheUser": "A tarefa deve pertencer ao usuário",
   "api.taskNotFound": "Tarefa não encontrada",
   "api.testNotificationSent": "Notificação de teste enviada",
@@ -693,7 +694,6 @@
   "ui.taskEditor.couldNotSaveTask": "Não foi possível salvar a tarefa",
   "ui.taskEditor.couldNotUpdateChildTask": "Não foi possível atualizar a subtarefa",
   "ui.taskEditor.deleteTask": "Excluir tarefa",
-  "ui.taskEditor.deleteThisCannotBeUndone": "Excluir “{value1}”? Essa ação não pode ser desfeita.",
   "ui.taskEditor.loadingEditor": "Carregando editor…",
   "ui.taskEditor.moveFromItsCurrentParentTo": "Mover “{value1}” da tarefa superior atual para “{value2}”?",
   "ui.taskEditor.saveAsTask": "Salvar como tarefa",
@@ -838,5 +838,10 @@
   "widget.doneNext": "Concluir e próxima",
   "widget.enableSound": "Ativar som",
   "widget.soundUnavailable": "O som não está disponível neste navegador.",
-  "widget.alarm": "Alarme"
+  "widget.alarm": "Alarme",
+  "ui.undoToast.finished": "“{title}” finalizada",
+  "ui.undoToast.abandoned": "“{title}” abandonada",
+  "ui.undoToast.deleted": "“{title}” excluída",
+  "ui.undoToast.undo": "Desfazer",
+  "ui.undoToast.couldNotUndo": "Não foi possível desfazer"
 }

@@ -16,6 +16,7 @@ from app.services.tasks import (
     normalize_utc,
     unfinished_descendant_count,
 )
+from app.services.undo import delete_expired_undo
 from app.services.webpush import send_web_push, vapid_config
 
 
@@ -200,6 +201,9 @@ def claim_and_send(
 def run_notifier_once(db: Session, now: datetime | None = None) -> int:
     current = normalize_utc(now or datetime.now(UTC))
     sent_count = 0
+    # Undo data can hold a deleted task, so do not keep it past its use.
+    delete_expired_undo(db, current)
+    db.commit()
 
     for user in db.scalars(select(User)).all():
         tz = effective_timezone(user.notification_timezone)

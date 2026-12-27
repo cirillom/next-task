@@ -18,6 +18,7 @@ from app.schemas import (
     TaskCreate,
     TaskRead,
     TaskSummary,
+    TaskUndo,
     TaskUpdate,
 )
 from app.services.notifications import record_dependency_unblock_notification
@@ -39,6 +40,7 @@ from app.services.tasks import (
     validate_parent,
     validate_tags,
 )
+from app.services.undo import UndoConflictError, capture, save_undo, undo
 
 router = APIRouter(prefix="/api/tasks", tags=["tasks"])
 
@@ -378,6 +380,7 @@ def delete_task(
 ) -> Response:
     task = get_task_for_user(db, task_id, user)
     now = datetime.now(UTC)
+    before = capture(db, [task.id, *(child.id for child in task.subtasks)])
     dependent_ids = list(
         db.scalars(
             select(TaskBlock.task_id).where(
@@ -396,6 +399,7 @@ def delete_task(
     record_dependency_unblock_notification(
         db, user.id, "delete", deleted_task_id, dependent_ids, now
     )
+    save_undo(db, user.id, "delete", deleted_task_id, before)
     db.commit()
     return Response(status_code=204)
 
@@ -419,7 +423,9 @@ def finish_task(
     now = datetime.now(UTC)
     changed = False
     dependent_ids: list[int] = []
-    for candidate in [task, *descendant_tasks(task)]:
+    candidates = [task, *descendant_tasks(task)]
+    before = capture(db, [candidate.id for candidate in candidates])
+    for candidate in candidates:
         if candidate.finished_at is None and candidate.abandoned_by_task_id is None:
             candidate.finished_at = now
             active_blocks = db.scalars(
@@ -439,6 +445,7 @@ def finish_task(
             changed = True
     if changed:
         record_dependency_unblock_notification(db, user.id, "finish", task.id, dependent_ids, now)
+        save_undo(db, user.id, "finish", task.id, before)
         db.commit()
         db.refresh(task)
     return task_read(db, task)
@@ -478,9 +485,11 @@ def abandon_task(
             status_code=409, detail=localized("api.onlyUnfinishedTasksCanBeAbandoned")
         )
     now = datetime.now(UTC)
+    before = capture(db, [task.id, *(child.id for child in descendant_tasks(task))])
     if task.abandoned_at is None:
         task.abandoned_at = now
     deactivate_abandoned_branch(db, task, now)
+    save_undo(db, user.id, "abandon", task.id, before)
     db.commit()
     db.refresh(task)
     return task_read(db, task)
@@ -497,6 +506,24 @@ def restore_task(
     db.commit()
     db.refresh(task)
     return task_read(db, task)
+
+
+@router.post("/{task_id}/undo", status_code=204)
+def undo_task_action(
+    task_id: int,
+    payload: TaskUndo,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_permissions("tasks:write")),
+) -> Response:
+    try:
+        undo(db, user.id, payload.action, task_id)
+    except UndoConflictError as error:
+        db.rollback()
+        raise HTTPException(
+            status_code=409, detail=localized("api.thisCanNoLongerBeUndone")
+        ) from error
+    db.commit()
+    return Response(status_code=204)
 
 
 @router.post("/{task_id}/reopen", response_model=TaskRead)
