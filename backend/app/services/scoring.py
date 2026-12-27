@@ -4,13 +4,14 @@ import operator
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import lru_cache
 
 from sqlalchemy import select
 from sqlalchemy.orm import object_session
 
 from app.i18n import error_detail, localized
 from app.models import Tag, Task
-from app.services.tags import ancestor_ids
+from app.services.tags import ancestor_ids, tag_graph
 
 DAY_SECONDS = 24 * 60 * 60
 VARIABLES = {
@@ -55,8 +56,7 @@ class FormulaError(ValueError):
 
 @dataclass(frozen=True)
 class ScoringPlan:
-    formula: str
-    now: datetime
+    scores: dict[int, float]
     warning: str | None = None
 
 
@@ -103,7 +103,8 @@ def _evaluate(node: ast.AST, values: dict[str, float]) -> float | bool:
     raise FormulaError(localized("api.formulaContainsAnUnsupportedExpression"))
 
 
-def evaluate_formula(formula: str, values: dict[str, float]) -> float:
+@lru_cache(maxsize=64)
+def _parse_formula(formula: str) -> ast.Expression:
     if not formula.strip() or len(formula) > 4000:
         raise FormulaError(localized("api.formulaMustContainBetween1And4000Characters"))
     try:
@@ -112,7 +113,11 @@ def evaluate_formula(formula: str, values: dict[str, float]) -> float:
         raise FormulaError(localized("api.formulaSyntaxIsInvalid")) from error
     if sum(1 for _node in ast.walk(tree)) > 200:
         raise FormulaError(localized("api.formulaIsTooComplex"))
-    result = float(_evaluate(tree, values))
+    return tree
+
+
+def evaluate_formula(formula: str, values: dict[str, float]) -> float:
+    result = float(_evaluate(_parse_formula(formula), values))
     if not math.isfinite(result):
         raise FormulaError(localized("api.formulaMustReturnAFiniteNumber"))
     return result
@@ -153,14 +158,22 @@ def _utc(value: datetime) -> datetime:
     return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
 
 
-def score_variables(task: Task, now: datetime | None = None) -> dict[str, float]:
+def score_variables(
+    task: Task,
+    now: datetime | None = None,
+    graph: tuple[dict[int, Tag], dict[int, set[int]]] | None = None,
+) -> dict[str, float]:
     now = now or datetime.now(UTC)
     created_at = _utc(task.created_at)
     last_worked_at = _utc(task.last_worked_at) if task.last_worked_at else created_at
     due_offset = float((now.astimezone().date() - task.due_date).days) if task.due_date else 0.0
     direct_ids = {tag.id for tag in task.tags}
     db = object_session(task)
-    if db is not None and direct_ids:
+    if graph is not None:
+        tags, ancestors = graph
+        effective_ids = direct_ids.union(*(ancestors[tag_id] for tag_id in direct_ids))
+        tag_value = sum(tags[tag_id].score_value for tag_id in effective_ids)
+    elif db is not None and direct_ids:
         effective_ids = direct_ids | ancestor_ids(db, direct_ids)
         tag_value = sum(db.scalars(select(Tag.score_value).where(Tag.id.in_(effective_ids))))
     else:
@@ -175,30 +188,39 @@ def score_variables(task: Task, now: datetime | None = None) -> dict[str, float]
     }
 
 
-def score_task(task: Task, now: datetime | None = None, formula: str | None = None) -> float:
+def score_task(
+    task: Task,
+    now: datetime | None = None,
+    formula: str | None = None,
+    graph: tuple[dict[int, Tag], dict[int, set[int]]] | None = None,
+) -> float:
     if task.finished_at is not None or task.abandoned_by_task_id is not None:
         return 0.0
     if formula is None:
         formula = task.user.scoring_formula or DEFAULT_SCORING_FORMULA
-    values = score_variables(task, now)
+    values = score_variables(task, now, graph)
     return evaluate_formula(formula, values)
 
 
 def plan_scoring(tasks: Iterable[Task], now: datetime | None = None) -> ScoringPlan:
+    """Score tasks of one user, using the default formula when theirs fails for any of them."""
     tasks = list(tasks)
     current_time = now or datetime.now(UTC)
     if not tasks:
-        return ScoringPlan(DEFAULT_SCORING_FORMULA, current_time)
+        return ScoringPlan({})
+    db = object_session(tasks[0])
+    graph = tag_graph(db, tasks[0].user_id) if db is not None else None
+
+    def scores(formula: str) -> dict[int, float]:
+        return {task.id: round(score_task(task, current_time, formula, graph), 2) for task in tasks}
+
     custom_formula = tasks[0].user.scoring_formula
-    if not custom_formula:
-        return ScoringPlan(DEFAULT_SCORING_FORMULA, current_time)
-    try:
-        for task in tasks:
-            score_task(task, current_time, custom_formula)
-    except FormulaError as error:
-        return ScoringPlan(
-            DEFAULT_SCORING_FORMULA,
-            current_time,
-            localized("api.scoringFallback", reason=error_detail(error)),
-        )
-    return ScoringPlan(custom_formula, current_time)
+    if custom_formula:
+        try:
+            return ScoringPlan(scores(custom_formula))
+        except FormulaError as error:
+            return ScoringPlan(
+                scores(DEFAULT_SCORING_FORMULA),
+                localized("api.scoringFallback", reason=error_detail(error)),
+            )
+    return ScoringPlan(scores(DEFAULT_SCORING_FORMULA))
